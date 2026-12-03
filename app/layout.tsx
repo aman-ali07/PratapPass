@@ -22,8 +22,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={`${poppins.variable} font-sans antialiased`}>{children}</body>
+    // next/font's `--font-poppins` must live on <html>: `:root`'s `--font-sans`
+    // composes it there, and custom-property var() references are resolved on the
+    // element that declares them — on <body> the root reference is invalid and the
+    // whole app falls back to the browser serif.
+    <html lang="en" className={poppins.variable}>
+      <body className="font-sans antialiased">{children}</body>
     </html>
   );
 }
