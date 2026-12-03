@@ -7,13 +7,13 @@
 ![React](https://img.shields.io/badge/React-19-149ECA?logo=react)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth-3FCF8E?logo=supabase)
-![Tests](https://img.shields.io/badge/tests-32%20DB--backed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-35%20DB--backed-brightgreen)
 
 > **Status: feature-complete MVP, verified locally, not yet deployed.**
-> Tasks T-01 → T-15 are implemented with evidence in [`TASKS.md`](TASKS.md): 32 database-backed
+> Tasks T-01 → T-20 are implemented with evidence in [`TASKS.md`](TASKS.md): 35 database-backed
 > tests pass and the production build is clean. Cloud deployment waits on institutional Supabase
-> credentials ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) KI-002), and the public landing page is still the
-> original scaffold placeholder — use `/login` with a demo account to explore the app.
+> credentials ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) KI-002). The public landing page is implemented —
+> use `/login` with a demo account to explore the app.
 
 PratapPass replaces the paper gate-pass process: students apply online, attach medical documents
 when required, and track approvals in real time. Faculty and HODs decide through a configurable
@@ -51,6 +51,8 @@ already elapsed when the pass screenshot was taken, so that page shows its expir
 
 ## What is implemented
 
+- **Public landing page** — MPGI-branded hero, the four-step request flow, role and security
+  overviews, and sign-in / student-registration calls to action.
 - **Student workflow** — register with roll number + email + password, submit a gate-pass request
   (medical / personal / emergency), upload a PDF/JPG/PNG medical document (≤ 4 MiB, magic-byte
   checked), track status and remarks, answer information requests, and view issued passes.
@@ -111,8 +113,7 @@ a `NEXT_PUBLIC_*` name or commit `.env.local`. All variables are documented in
 npm run dev
 ```
 
-Open <http://localhost:3000/login>. The landing page is still a placeholder; the app starts at
-`/login`.
+Open <http://localhost:3000>. The landing page links to sign-in; the app starts at `/login`.
 
 ### Demo accounts (local seed only)
 
@@ -196,7 +197,7 @@ A deeper, plain-language walkthrough of every module and function is in
 | `app/api/` | QR image, document signed-URL redirect, gate verify/record JSON APIs |
 | `components/` | UI components: layout, auth, student, approver, admin, shadcn primitives |
 | `lib/` | Supabase clients, Zod schemas, document sniffing, gate helpers, formatting |
-| `supabase/migrations/` | 16 versioned SQL migrations (schema, RLS, workflow functions, admin RPCs) |
+| `supabase/migrations/` | 18 versioned SQL migrations (schema, RLS, workflow functions, admin RPCs) |
 | `supabase/seed.sql` | Synthetic demo identities and sample applications |
 | `tests/` | Vitest suites + transactional SQL fixtures |
 | `scripts/test.sh` | Local CI-equivalent gate: typecheck + lint + tests |
@@ -208,7 +209,7 @@ A deeper, plain-language walkthrough of every module and function is in
 ```bash
 ./node_modules/.bin/supabase start
 ./node_modules/.bin/supabase db reset   # local only
-./scripts/test.sh                       # typecheck + lint + 32 tests
+./scripts/test.sh                       # typecheck + lint + 33 tests
 npm run build                           # production build
 ```
 
@@ -240,23 +241,20 @@ CI is intentionally not configured. The same commands can run in any pipeline la
 | [`TASKS.md`](TASKS.md) | Task history with acceptance evidence |
 | [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) | Confirmed limitations and open questions |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture decision log (D-001 → D-024) |
+| [`docs/GO_LIVE.md`](docs/GO_LIVE.md) | Cloud deployment runbook (KI-002) — exact order of operations |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Local setup, conventions, PR checklist |
 
 ## Known limitations
 
 - **Not deployed yet.** A cloud Supabase project (URL + keys + production `qr_token_secret`) is
   still required (KI-002).
-- **Landing page placeholder.** `/` still shows the T-01 scaffold badge; the portals are complete.
-- **No cross-portal navigation.** Staff land on `/student` after login and must open their portal
-  URL directly (see the demo table).
+- **Landing page content is static.** `/` shows the product overview with sign-in and registration
+  links, but there is no institutional notices or statistics feed yet (D-001 target).
 - **No email delivery.** Decisions and notifications are in-app only (KI-003).
-- **No user deactivation.** Staff accounts can be edited/reset but not disabled yet (KI-015).
-- **Password reset does not revoke existing sessions** (KI-016).
+- **Password-reset revocation is refresh-capability, not an instant cut-off.** Stored sessions are
+  deleted before the new password applies, but a stateless access token already issued stays valid
+  until its short TTL (KI-016, documented on the reset card).
 - **No rate limiting / bot protection** on public endpoints yet (KI-009).
-- **The apply form is reason-driven, not rule-driven.** A rule that requires a document for a
-  non-medical reason is enforced by the database but only surfaced at submit time (KI-013).
-- **A rejected request can leave a stale later approval step**, so a later approver may see it in
-  their queue with no possible action (KI-019).
 
 ## Contributing
 

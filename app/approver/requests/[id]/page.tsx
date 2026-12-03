@@ -20,6 +20,7 @@ import {
   StatusBadge,
   StepBadge,
 } from "@/components/student/status-badge";
+import { landingPathForRole } from "@/lib/auth/landing";
 import { formatBytes, formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { signOutAction } from "@/app/student/actions";
@@ -59,7 +60,7 @@ export default async function ApproverDetailPage({
     .eq("id", user.id)
     .maybeSingle();
   if (profile?.role !== "faculty" && profile?.role !== "hod") {
-    redirect("/student");
+    redirect(landingPathForRole(profile?.role));
   }
 
   // RLS scopes this read to the viewer's department — an out-of-scope id comes

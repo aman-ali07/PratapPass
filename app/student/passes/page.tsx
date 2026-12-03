@@ -13,6 +13,7 @@ import {
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
 import { REASON_LABELS, StatusBadge } from "@/components/student/status-badge";
+import { landingPathForRole } from "@/lib/auth/landing";
 import { formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { signOutAction } from "@/app/student/actions";
@@ -34,10 +35,9 @@ export default async function StudentPassesPage() {
     .select("role")
     .eq("id", user.id)
     .maybeSingle();
-  // Passes are the student surface; staff land back on /student like the
-  // approver pages do for students (role mirrors, never role confusion).
+  // Passes are the student surface; staff bounce to their own portal (KI-017).
   if (profile?.role !== "student") {
-    redirect("/student");
+    redirect(landingPathForRole(profile?.role));
   }
 
   // RLS: gate_passes student-own policy (0004) scopes this to the viewer's

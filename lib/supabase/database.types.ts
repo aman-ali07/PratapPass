@@ -273,14 +273,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "created_at": string,"department_id": string | null,"designation": string | null,"full_name": string,"id": string,"phone": string | null,"role": Database["public"]['Enums']["user_role"],"roll_number": string | null,"updated_at": string
+                    "created_at": string,"department_id": string | null,"designation": string | null,"full_name": string,"id": string,"is_active": boolean,"phone": string | null,"role": Database["public"]['Enums']["user_role"],"roll_number": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"department_id"?: string | null,"designation"?: string | null,"full_name": string,"id": string,"phone"?: string | null,"role"?: Database["public"]['Enums']["user_role"],"roll_number"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"department_id"?: string | null,"designation"?: string | null,"full_name": string,"id": string,"is_active"?: boolean,"phone"?: string | null,"role"?: Database["public"]['Enums']["user_role"],"roll_number"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"department_id"?: string | null,"designation"?: string | null,"full_name"?: string,"id"?: string,"phone"?: string | null,"role"?: Database["public"]['Enums']["user_role"],"roll_number"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"department_id"?: string | null,"designation"?: string | null,"full_name"?: string,"id"?: string,"is_active"?: boolean,"phone"?: string | null,"role"?: Database["public"]['Enums']["user_role"],"roll_number"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -382,12 +382,34 @@ isOneToOne: false
                            },
 "fn_admin_list_users":
 { Args: { "p_role"?: Database["public"]['Enums']["user_role"],"p_search"?: string,"p_user_id"?: string }; Returns: {
-              "created_at": string,"department_code": string | null,"department_id": string | null,"department_name": string | null,"designation": string | null,"email": string,"full_name": string,"id": string,"role": Database["public"]['Enums']["user_role"],"roll_number": string | null,"total_count": number,"updated_at": string
+              "created_at": string,"department_code": string | null,"department_id": string | null,"department_name": string | null,"designation": string | null,"email": string,"full_name": string,"id": string,"is_active": boolean,"role": Database["public"]['Enums']["user_role"],"roll_number": string | null,"total_count": number,"updated_at": string
             }[]
                            },
 "fn_admin_record_password_reset":
 { Args: { "p_user_id": string }; Returns: undefined
                            },
+"fn_admin_revoke_sessions":
+{ Args: { "p_user_id": string }; Returns: number
+                           },
+"fn_admin_set_user_active":
+{ Args: { "p_active": boolean,"p_user_id": string }; Returns: {
+              "created_at": string,
+"department_id": string | null,
+"designation": string | null,
+"full_name": string,
+"id": string,
+"is_active": boolean,
+"phone": string | null,
+"role": Database["public"]['Enums']["user_role"],
+"roll_number": string | null,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "profiles"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "fn_admin_update_department":
 { Args: { "p_code": string,"p_id": string,"p_name": string }; Returns: {
               "code": string,
@@ -489,6 +511,16 @@ isOneToOne: false
 "fn_provide_info":
 { Args: { "p_application_id": string,"p_text": string }; Returns: undefined
                            },
+"fn_rule_for_reason":
+{ Args: { "p_reason": Database["public"]['Enums']["gate_reason"] }; Returns: {
+              "pass_validity_hours": number,"requires_medical_document": boolean
+            }[]
+                           },
+"fn_student_rules":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "reason": Database["public"]['Enums']["gate_reason"],"requires_medical_document": boolean
+            }[]
+                           },
 "fn_submit_application":
 { Args: { "p_application_id"?: string,"p_departure_at": string,"p_docs"?: Json,"p_expected_return_at": string,"p_explanation": string,"p_reason": Database["public"]['Enums']["gate_reason"] }; Returns: {
               "additional_info": string | null,
@@ -522,7 +554,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "app_status": "submitted"|"under_review"|"additional_info_required"|"approved"|"rejected"|"completed","gate_reason": "medical"|"emergency"|"personal"|"other","step_status": "pending"|"approved"|"rejected"|"info_requested","user_role": "student"|"faculty"|"hod"|"security"|"admin","verification_event": "exit"|"return"|"rejection","verification_result": "valid"|"expired"|"revoked"|"already_exited"|"already_returned"|"invalid_token"|"staff_rejected"
+            "app_status": "submitted"|"under_review"|"additional_info_required"|"approved"|"rejected"|"completed","gate_reason": "medical"|"emergency"|"personal"|"other","step_status": "pending"|"approved"|"rejected"|"info_requested"|"cancelled","user_role": "student"|"faculty"|"hod"|"security"|"admin","verification_event": "exit"|"return"|"rejection","verification_result": "valid"|"expired"|"revoked"|"already_exited"|"already_returned"|"invalid_token"|"staff_rejected"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -642,7 +674,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "app_status": ["submitted", "under_review", "additional_info_required", "approved", "rejected", "completed"],"gate_reason": ["medical", "emergency", "personal", "other"],"step_status": ["pending", "approved", "rejected", "info_requested"],"user_role": ["student", "faculty", "hod", "security", "admin"],"verification_event": ["exit", "return", "rejection"],"verification_result": ["valid", "expired", "revoked", "already_exited", "already_returned", "invalid_token", "staff_rejected"]
+            "app_status": ["submitted", "under_review", "additional_info_required", "approved", "rejected", "completed"],"gate_reason": ["medical", "emergency", "personal", "other"],"step_status": ["pending", "approved", "rejected", "info_requested", "cancelled"],"user_role": ["student", "faculty", "hod", "security", "admin"],"verification_event": ["exit", "return", "rejection"],"verification_result": ["valid", "expired", "revoked", "already_exited", "already_returned", "invalid_token", "staff_rejected"]
           }
         }
 } as const

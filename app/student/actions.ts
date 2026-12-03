@@ -65,14 +65,27 @@ export async function submitApplicationAction(
   }
   const input = parsed.data;
 
-  // The medical UI always asks for a document (the seeded rules require one);
-  // the DB function remains the authority if an admin re-configures a rule.
-  const fileEntry = formData.get("document");
-  if (input.reason === "medical" && (!(fileEntry instanceof File) || fileEntry.size === 0)) {
+  // KI-013: the admin-configured rule — not the reason's name — decides whether
+  // a document is required. `fn_submit_application` re-checks the same rule.
+  const { data: ruleRows, error: ruleError } = await supabase.rpc("fn_rule_for_reason", {
+    p_reason: input.reason,
+  });
+  if (ruleError) {
+    console.error("rule lookup failed:", ruleError.message, ruleError.code);
     return {
       status: "error",
-      message: "Attach a medical document (PDF, JPG or PNG, up to 4 MB).",
-      fieldErrors: { document: ["Required for medical gate passes"] },
+      message: "The application rules could not be loaded — try again in a moment.",
+      fieldErrors: {},
+    };
+  }
+  const requiresDocument = ruleRows?.[0]?.requires_medical_document === true;
+
+  const fileEntry = formData.get("document");
+  if (requiresDocument && (!(fileEntry instanceof File) || fileEntry.size === 0)) {
+    return {
+      status: "error",
+      message: "Attach the document required for this request type (PDF, JPG or PNG, up to 4 MB).",
+      fieldErrors: { document: ["Required for this request type"] },
     };
   }
 
@@ -122,7 +135,7 @@ export async function submitApplicationAction(
         storage_path: docPath,
         content_type: sniffed,
         byte_size: fileEntry.size,
-        label: "Medical document",
+        label: input.reason === "medical" ? "Medical document" : "Supporting document",
       },
     ];
   }

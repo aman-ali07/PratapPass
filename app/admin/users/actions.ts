@@ -6,7 +6,7 @@ import { type AdminActionState } from "@/lib/admin/form-state";
 import { generatePassword } from "@/lib/admin/password";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createUserSchema, updateUserSchema, userIdSchema } from "@/lib/validation/admin";
+import { createUserSchema, setUserActiveSchema, updateUserSchema, userIdSchema } from "@/lib/validation/admin";
 import { fieldErrorsFrom } from "@/lib/validation/field-errors";
 
 /**
@@ -27,6 +27,7 @@ const KNOWN_MESSAGES = new Set([
   "This roll number is already registered",
   "You cannot change your own role",
   "The last administrator cannot be demoted - promote another administrator first",
+  "The last active administrator cannot be deactivated - activate or promote another administrator first",
 ]);
 
 const ONLY_ADMIN = "Only administrators may manage users.";
@@ -283,9 +284,24 @@ export async function resetUserPasswordAction(
   const target = rows?.[0];
   if (!target) return failure("User not found.");
 
+  // A new password for an account that cannot sign in is a credential handed
+  // out for a locked door. Activate first, then reset.
+  if (!target.is_active) {
+    return failure("This account is deactivated — activate it before resetting the password.");
+  }
+
   const client = serviceClient();
   if (client.error) return client.error;
   const { admin } = client;
+
+  // KI-016: revoke every existing session BEFORE changing the password. If this
+  // fails, nothing has changed and the old password still works — no half-done
+  // reset. Deleting auth.sessions cascades to auth.refresh_tokens; the current
+  // stateless access token still lives out its short TTL (JWT limitation).
+  const { error: revokeError } = await supabase.rpc("fn_admin_revoke_sessions", {
+    p_user_id: id.data,
+  });
+  if (revokeError) return mapUserDbError(revokeError.message);
 
   const password = generatePassword();
   const { error: updateError } = await admin.auth.admin.updateUserById(id.data, {
@@ -314,9 +330,88 @@ export async function resetUserPasswordAction(
   revalidatePath(`/admin/users/${id.data}`);
   return {
     status: "success",
-    message: `Password reset for ${target.email}. Share it now — it is shown once.`,
+    message: `Password reset for ${target.email}. All existing sessions were revoked. Share the new password now — it is shown once.`,
     fieldErrors: {},
     generatedPassword: password,
     accountEmail: target.email,
+  };
+}
+
+/** GoTrue duration for a deactivation; "none" lifts the ban on reactivation. */
+const INACTIVE_BAN_DURATION = "876000h"; // 100 years — effectively permanent
+
+export async function setUserActiveAction(
+  _prevState: AdminActionState,
+  formData: FormData,
+): Promise<AdminActionState> {
+  const session = await adminSession();
+  if (session.error) return session.error;
+  const { supabase, user } = session;
+
+  const parsed = setUserActiveSchema.safeParse({
+    userId: String(formData.get("userId") ?? ""),
+    active: String(formData.get("active") ?? ""),
+  });
+  if (!parsed.success) return failure("Malformed account status change.");
+  const { userId, active: nextActive } = parsed.data;
+
+  // Banning yourself would end the console session mid-action.
+  if (!nextActive && user.id === userId) {
+    return failure("You cannot deactivate your own account.");
+  }
+
+  const client = serviceClient();
+  if (client.error) return client.error;
+  const { admin } = client;
+
+  // Ban first, profile second. If the profile write then fails, the account is
+  // locked out (safe) instead of the console showing "inactive" while sign-in
+  // still works. The RPC re-checks the last-active-admin rule in Postgres.
+  const { error: authError } = await admin.auth.admin.updateUserById(userId, {
+    ban_duration: nextActive ? "none" : INACTIVE_BAN_DURATION,
+  });
+  if (authError) {
+    console.error("account status change failed:", authError.message, "user:", userId);
+    return failure(
+      "The account status could not be changed — try again or contact the system administrator.",
+    );
+  }
+
+  const { error } = await supabase.rpc("fn_admin_set_user_active", {
+    p_user_id: userId,
+    p_active: nextActive,
+  });
+  if (error) {
+    // The database refused after GoTrue was already changed — realistically the
+    // last-active-administrator guard. Put the sign-in state back so the console
+    // and GoTrue agree again; if that also fails, the message must say so.
+    const { error: restoreError } = await admin.auth.admin.updateUserById(userId, {
+      ban_duration: nextActive ? INACTIVE_BAN_DURATION : "none",
+    });
+    console.error(
+      "account status profile write failed; sign-in state restored:",
+      error.message,
+      "user:",
+      userId,
+      "restore:",
+      restoreError?.message ?? "ok",
+    );
+    if (restoreError) {
+      return failure(
+        "The account status could not be changed, and its sign-in state could not be restored. Contact the system administrator.",
+      );
+    }
+    return mapUserDbError(error.message);
+  }
+
+  revalidatePath("/admin/users");
+  revalidatePath(`/admin/users/${userId}`);
+  return {
+    status: "success",
+    message: nextActive
+      ? "Account activated — sign-in is restored."
+      : "Account deactivated — it can no longer sign in, and its history stays intact.",
+    fieldErrors: {},
+    resetKey: Date.now(),
   };
 }

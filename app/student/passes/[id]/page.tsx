@@ -14,6 +14,7 @@ import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
 import { QrPassCard } from "@/components/student/qr-pass-card";
 import { REASON_LABELS, StatusBadge } from "@/components/student/status-badge";
+import { landingPathForRole } from "@/lib/auth/landing";
 import { formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { signOutAction } from "@/app/student/actions";
@@ -80,7 +81,7 @@ export default async function StudentPassDetailPage({
     .eq("id", user.id)
     .maybeSingle();
   if (profile?.role !== "student") {
-    redirect("/student");
+    redirect(landingPathForRole(profile?.role));
   }
 
   // RLS gate_passes student-own policy: an out-of-scope id arrives empty and

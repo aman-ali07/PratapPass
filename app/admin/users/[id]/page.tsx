@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { UserEditForm } from "@/components/admin/user-edit-form";
+import { UserActivationForm } from "@/components/admin/user-activation-form";
 import { UserPasswordResetForm } from "@/components/admin/user-password-reset";
 import { Button } from "@/components/ui/button";
 import {
@@ -66,6 +67,15 @@ export default async function AdminUserPage({
                 : "No department"
             } · Created ${formatInstant(user.created_at)}`}
           </p>
+          <p
+            className={
+              user.is_active
+                ? "mt-2 text-sm font-medium text-emerald-700 dark:text-emerald-300"
+                : "mt-2 text-sm font-medium text-destructive"
+            }
+          >
+            {user.is_active ? "Active account" : "Deactivated — cannot sign in"}
+          </p>
         </div>
         <Button render={<Link href="/admin/users" />} variant="secondary" size="sm">
           Back to users
@@ -99,8 +109,9 @@ export default async function AdminUserPage({
         <CardHeader>
           <CardTitle className="text-base">Reset password</CardTitle>
           <CardDescription>
-            Generates a new one-time password, shown once and never stored. Existing sessions
-            are not revoked — the account&apos;s access token expires normally.
+            Generates a new one-time password, shown once and never stored. Every existing
+            session is revoked first, so the holder of the old password cannot mint a new access
+            token; an already-issued access token still expires on its own within minutes.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -108,9 +119,21 @@ export default async function AdminUserPage({
         </CardContent>
       </Card>
 
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle className="text-base">Account status</CardTitle>
+          <CardDescription>
+            Deactivation blocks sign-in and refresh while keeping every approval decision and
+            audit row intact — accounts are never deleted.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <UserActivationForm userId={user.id} active={user.is_active} />
+        </CardContent>
+      </Card>
+
       <p className="mt-6 text-xs text-muted-foreground">
         Accounts are never deleted: approval decisions and audit rows reference them.
-        Deactivation is planned (KI-015).
       </p>
     </>
   );

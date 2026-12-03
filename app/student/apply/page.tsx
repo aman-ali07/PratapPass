@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
+import { landingPathForRole } from "@/lib/auth/landing";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ApplicationForm } from "@/components/student/application-form";
 
@@ -35,7 +36,19 @@ export default async function ApplyPage() {
     .eq("id", user.id)
     .maybeSingle();
   if (profile?.role !== "student") {
-    redirect("/student");
+    redirect(landingPathForRole(profile?.role));
+  }
+
+  // KI-013: document requirements are admin-configured per reason. Students
+  // cannot read `approval_rules` under RLS, so the definer helper exposes only
+  // the boolean for the caller's department (override first, global fallback).
+  const { data: rules, error: rulesError } = await supabase.rpc("fn_student_rules");
+  if (rulesError) {
+    console.error("student rule lookup failed:", rulesError.message, rulesError.code);
+  }
+  const documentRequiredByReason: Record<string, boolean> = {};
+  for (const rule of rules ?? []) {
+    documentRequiredByReason[rule.reason] = rule.requires_medical_document;
   }
 
   return (
@@ -63,7 +76,17 @@ export default async function ApplyPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <ApplicationForm />
+            {rulesError ? (
+              <p
+                role="alert"
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                Application rules could not be loaded, so the form cannot be shown. Refresh the
+                page or contact the administration.
+              </p>
+            ) : (
+              <ApplicationForm documentRequiredByReason={documentRequiredByReason} />
+            )}
           </CardContent>
         </Card>
       </main>

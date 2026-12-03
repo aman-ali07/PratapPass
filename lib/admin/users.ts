@@ -32,4 +32,6 @@ export type AdminUserRecord = {
   department_id: string | null;
   roll_number: string | null;
   designation: string | null;
+  /** Deactivated accounts keep their history but cannot sign in (KI-015). */
+  is_active: boolean;
 };

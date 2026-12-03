@@ -16,6 +16,7 @@ import { DashboardPoll } from "@/components/student/dashboard-poll";
 import { REASON_LABELS, StatusBadge } from "@/components/student/status-badge";
 import { formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { landingPathForRole } from "@/lib/auth/landing";
 import { markNotificationsReadAction, signOutAction } from "./actions";
 
 export const metadata: Metadata = { title: "My dashboard — PratapPass" };
@@ -47,8 +48,13 @@ export default async function StudentDashboard({
     console.error("student profile fetch failed:", error.message, error.code);
   }
 
-  // Summary + live status come from the student's own rows under RLS; staff
-  // roles landing here see honest empty cards until T-08 replaces their view.
+  // Student-only surface (KI-017): staff arriving here by URL go to their own
+  // portal instead of an empty student dashboard.
+  if (profile?.role && profile.role !== "student") {
+    redirect(landingPathForRole(profile.role));
+  }
+
+  // Summary + live status come from the student's own rows under RLS.
   const { data: applications, error: applicationsError } = await supabase
     .from("gate_pass_applications")
     .select("id, reason, status, submitted_at")

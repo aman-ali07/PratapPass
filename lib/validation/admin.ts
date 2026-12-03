@@ -115,6 +115,18 @@ export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;
 
 /**
+ * Activation toggle (KI-015). The form's hidden field carries "true"/"false";
+ * anything else is rejected rather than coerced, so a malformed request can
+ * never flip the account by accident.
+ */
+export const setUserActiveSchema = z.object({
+  userId: userIdSchema,
+  active: z.enum(["true", "false"]).transform((value) => value === "true"),
+});
+
+export type SetUserActiveInput = z.infer<typeof setUserActiveSchema>;
+
+/**
  * GET filters on /admin/users. Malformed or repeated query values degrade to
  * "no filter" instead of erroring a read-only page.
  */

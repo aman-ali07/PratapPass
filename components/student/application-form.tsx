@@ -35,7 +35,16 @@ function localToIso(value: string): string {
   return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
 }
 
-export function ApplicationForm() {
+export function ApplicationForm({
+  documentRequiredByReason,
+}: {
+  /**
+   * Effective `approval_rules.requires_medical_document` per reason, resolved
+   * server-side for the student's department (KI-013). The database re-checks
+   * the same rule at submit; this copy only decides what the form renders.
+   */
+  documentRequiredByReason: Record<string, boolean>;
+}) {
   const [state, formAction, pending] = useActionState(
     submitApplicationAction,
     initialApplicationState,
@@ -43,6 +52,8 @@ export function ApplicationForm() {
   const [reason, setReason] = useState<string>("medical");
   const [departureIso, setDepartureIso] = useState("");
   const [returnIso, setReturnIso] = useState("");
+
+  const documentRequired = documentRequiredByReason[reason] === true;
 
   const fieldError = (field: string) => {
     const messages = state.fieldErrors[field];
@@ -123,9 +134,13 @@ export function ApplicationForm() {
         )}
       </div>
 
-      {reason === "medical" && (
+      {documentRequired && (
         <div className="grid gap-1.5">
-          <Label htmlFor="document">Medical document (PDF, JPG or PNG — up to 4 MB)</Label>
+          <Label htmlFor="document">
+            {reason === "medical"
+              ? "Medical document (PDF, JPG or PNG — up to 4 MB)"
+              : "Supporting document (PDF, JPG or PNG — up to 4 MB)"}
+          </Label>
           <Input
             id="document"
             name="document"
@@ -141,6 +156,13 @@ export function ApplicationForm() {
             readable through short-lived links shown to your reviewers.
           </p>
         </div>
+      )}
+
+      {!documentRequired && documentRequiredByReason[reason] === undefined && (
+        <p className="text-xs text-muted-foreground">
+          No approval rule is configured for this reason yet — the submission will be
+          refused until an administrator adds one.
+        </p>
       )}
 
       <Button type="submit" disabled={pending} className="w-full sm:w-fit">

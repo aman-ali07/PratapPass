@@ -237,7 +237,7 @@ app/
   verify/                 public QR verification + staff recording action
   api/                    document redirect, QR image, gate verify/record JSON
   layout.tsx              root layout, font, metadata
-  page.tsx                landing page (still a placeholder)
+  page.tsx                landing page (static sections + auth CTAs)
   error.tsx               global error boundary
   loading.tsx             global loading skeleton
   not-found.tsx           global 404
@@ -264,7 +264,7 @@ lib/
   utils.ts                className merge helper
 
 supabase/
-  migrations/             0001…0016 — schema, RLS, functions, triggers
+  migrations/             0001…0020 — schema, RLS, functions, triggers
   seed.sql                synthetic demo data
 
 tests/                    Vitest suites + transactional SQL fixtures
@@ -281,7 +281,7 @@ database still enforces its own rules.
 
 | Route | Access | What it does | Important files |
 |---|---|---|---|
-| `/` | Public | Landing page; still the T-01 placeholder. Links to login are intentionally absent while unbuilt. | `app/page.tsx` |
+| `/` | Public | Landing page: hero, four-step request flow, role and security overviews, sign-in and student-registration CTAs. | `app/page.tsx` |
 | `/login` | Public (redirects signed-in users to `/student`) | Email/password sign-in, honors a sanitized `?next=` path. | `app/(auth)/login/page.tsx`, `components/auth/login-form.tsx` |
 | `/register` | Public | Student self-registration with full name, roll number, email, password. | `app/(auth)/register/page.tsx`, `components/auth/register-form.tsx` |
 | `/student` | Signed-in; students see their data | Dashboard: summary, five recent applications, notifications, 15-second refresh. Staff see honest empty cards. | `app/student/page.tsx`, `components/student/dashboard-poll.tsx` |
@@ -914,14 +914,14 @@ action fails is as important as the happy path.
 | Gap | Why it matters | Where tracked |
 |---|---|---|
 | Cloud deployment not configured | The app runs locally only | KI-002 |
-| Landing page is a placeholder | `/` still says “In development — T-02 auth live” | `app/page.tsx` |
-| No cross-portal navigation | Staff sign in to `/student`; faculty/security must open their portal URL directly | KI-017 |
+| Landing page copy is static | No notices/statistics feed; edited directly in `app/page.tsx` | D-001 |
+| No cross-portal navigation | ~~Staff sign in to `/student`; faculty/security must open their portal URL directly~~ — fixed: `landingPathForRole` sends each role to its own portal and guards bounce them back | KI-017 (resolved) |
 | No email delivery | Decisions only appear in-app | KI-003 |
-| No user deactivation | Departing staff keep access until removed manually | KI-015 |
-| Password reset keeps old sessions | Reset is credential recovery, not incident response | KI-016 |
+| No user deletion | Deactivation is the console's replacement (history is preserved by design); deleting a history-bearing user is refused | D-020 |
+| Password reset keeps live access tokens until TTL | Refresh capability is revoked before the new password applies; a stateless access token already issued cannot be recalled | KI-016 (documented) |
 | No rate limiting | Public verify/submit endpoints need a limiter before production | KI-009 |
-| Apply form is reason-driven | Rule/document mismatches surface only at submit time | KI-013 |
-| Rejected chain leaves stale queue row | A later approver can see a rejected request with no possible action | KI-019 |
+| ~~Apply form is reason-driven~~ | Fixed: the form and action read `fn_rule_for_reason`, so the file input follows the effective rule | KI-013 (resolved) |
+| Rejected chain leaves stale queue row | ~~A later approver can see a rejected request with no possible action~~ — fixed: reject cancels the rest of the chain | KI-019 (resolved) |
 | Next 15/postcss advisory | Build-time CSS only; fix path is a Next 16 upgrade | KI-014 |
 | No component tests | UI regressions rely on smoke scripts | D-024 |
 

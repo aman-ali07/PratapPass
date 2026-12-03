@@ -10,9 +10,9 @@ online (with medical document uploads), faculty/HOD approve through a configurab
 staff verify approved passes via QR code, and administrators manage the system with analytics and
 audit trails.
 
-**Status: T-01 → T-15 are implemented and verified locally — see `TASKS.md`.** The MVP is
-feature-complete on the local Supabase CLI stack; cloud deployment awaits credentials (KI-002) and
-the public landing page is still the scaffold placeholder. Every feature described in the
+**Status: T-01 → T-20 are implemented and verified locally — see `TASKS.md`.** The MVP is
+feature-complete on the local Supabase CLI stack; cloud deployment awaits credentials (KI-002).
+Every feature described in the
 documentation is **implemented and verified** unless `TASKS.md` marks its task as planned; never
 describe unbuilt work as implemented.
 

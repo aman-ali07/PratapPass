@@ -13,6 +13,7 @@ import {
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
 import { REASON_LABELS, STEP_ROLE_LABELS, StatusBadge, type AppStatus } from "@/components/student/status-badge";
+import { landingPathForRole } from "@/lib/auth/landing";
 import { formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { signOutAction } from "@/app/student/actions";
@@ -45,10 +46,10 @@ export default async function ApproverQueuePage() {
     .select("role, full_name, department:departments(id, name)")
     .eq("id", user.id)
     .maybeSingle();
-  // Approver-only surface (ARCHITECTURE §3): students/security return to their
-  // own entry point; the admin console arrives with T-12.
+  // Approver-only surface (ARCHITECTURE §3): every other role returns to its
+  // own entry point (KI-017).
   if (profile?.role !== "faculty" && profile?.role !== "hod") {
-    redirect("/student");
+    redirect(landingPathForRole(profile?.role));
   }
 
   // Pending steps the viewer may act on (steps RLS: assigned to me, or

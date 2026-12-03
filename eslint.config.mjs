@@ -18,6 +18,8 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      // Local agent-tooling install (gitignored, not application source).
+      ".opencode/**",
     ],
   },
 ];

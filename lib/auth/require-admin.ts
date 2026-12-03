@@ -2,6 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 
+import { landingPathForRole } from "@/lib/auth/landing";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 /**
@@ -27,7 +28,7 @@ export async function requireAdmin(nextPath: string) {
     .maybeSingle();
 
   if (profile?.role !== "admin") {
-    redirect("/student");
+    redirect(landingPathForRole(profile?.role));
   }
 
   return { supabase, user, profile };

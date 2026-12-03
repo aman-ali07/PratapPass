@@ -4,6 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 import type { CookieOptions } from "@supabase/ssr";
 
 import { env } from "@/lib/env";
+import { landingPathForRole } from "@/lib/auth/landing";
 
 /** Route groups guarded by a live session (role guards live near routes). */
 const protectedPrefixes = ["/student", "/approver", "/admin"];
@@ -58,7 +59,20 @@ export async function middleware(request: NextRequest) {
   }
 
   if (user && authRoutes.includes(pathname)) {
-    return NextResponse.redirect(new URL("/student", request.url));
+    // KI-017: role-aware bounce — staff do not start on the student dashboard.
+    const { data: profile, error } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (error) {
+      console.error("middleware profile fetch failed:", error.message, error.code);
+    }
+
+    return NextResponse.redirect(
+      new URL(landingPathForRole(profile?.role), request.url),
+    );
   }
 
   return response;

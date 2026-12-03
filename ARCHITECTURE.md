@@ -1,8 +1,7 @@
 # ARCHITECTURE — PratapPass
 
-Status: **implemented and verified locally** (T-01 → T-15). Cloud deployment is pending (KI-002);
-the public landing page remains a scaffold placeholder. See `TASKS.md` for evidence and
-`docs/PROJECT_GUIDE.md` for the plain-language module tour.
+Status: **implemented and verified locally** (T-01 → T-20). Cloud deployment is pending (KI-002).
+See `TASKS.md` for evidence and `docs/PROJECT_GUIDE.md` for the plain-language module tour.
 
 ---
 
@@ -50,7 +49,7 @@ profile self-service is limited to name and phone.
 
 | Route | Access | Purpose |
 |---|---|---|
-| `/` | Public | Landing page (MPGI-styled): notices, hero, stats, links to portal/login |
+| `/` | Public | Landing page: MPGI hero, four-step flow, role and security overviews, sign-in and student-registration CTAs (no institutional notices/stats feed yet — D-001 target) |
 | `/login`, `/register` | Public | Auth screens (roll-number student signup; staff login) |
 | `/student` | student | Dashboard: my requests summary cards + live status (near-real-time: 15 s server-component re-read) |
 | `/student/apply` | student | Application form (conditional medical upload) |
@@ -126,7 +125,7 @@ app/
   admin/               departments/, users/, rules/, analytics/, audit/ + layout
   verify/              public verification + staff recording
   api/                 documents/[id]/, passes/[id]/qr/, gate/
-  page.tsx             landing placeholder
+  page.tsx             landing page (static sections + auth CTAs)
   layout.tsx           root shell
   error.tsx / loading.tsx / not-found.tsx
 components/
@@ -146,7 +145,7 @@ lib/
   application/         application form state
   format.ts / env.ts / utils.ts / api/
 supabase/
-  migrations/          0001…0016 (DATABASE.md is the source of truth)
+  migrations/          0001…0018 (DATABASE.md is the source of truth)
   seed.sql             synthetic demo data
 tests/                 DB-backed suites + transactional fixtures
 scripts/               test gate + opt-in dev smoke scripts

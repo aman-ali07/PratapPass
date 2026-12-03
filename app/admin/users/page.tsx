@@ -195,6 +195,9 @@ export default async function AdminUsersPage({
                     <TableCell data-label="User">
                       <div className="font-medium">{user.full_name}</div>
                       <div className="text-xs text-muted-foreground">{user.email}</div>
+                      {!user.is_active && (
+                        <div className="text-xs font-medium text-destructive">Deactivated</div>
+                      )}
                     </TableCell>
                     <TableCell data-label="Role">{userRoleLabel(user.role)}</TableCell>
                     <TableCell data-label="Roll">{user.roll_number || "—"}</TableCell>

@@ -20,6 +20,7 @@ import {
   StatusBadge,
   StepBadge,
 } from "@/components/student/status-badge";
+import { landingPathForRole } from "@/lib/auth/landing";
 import { formatBytes, formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -60,7 +61,7 @@ export default async function ApplicationDetailPage({
     .eq("id", user.id)
     .maybeSingle();
   if (profile?.role !== "student") {
-    redirect("/student");
+    redirect(landingPathForRole(profile?.role));
   }
 
   // Own rows only — RLS empties the read for anyone else, and notFound() keeps
