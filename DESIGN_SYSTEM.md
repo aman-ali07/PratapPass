@@ -59,6 +59,7 @@ for revoked/danger escalations. Chart ramp: `#11498C #F7AF2F #39B54A #54595F #D1
 | pass `Expired` | gray | 
 | `rejected` / pass `Revoked` | red solid `#D10C0C` |
 | `completed` | neutral solid (teal-gray) |
+| step `cancelled` (chain stopped by an earlier rejection) | outline, muted text — label "Not reviewed" |
 
 One badge per row; timeline uses the same colors. (Badge components land in T-06/T-07; the color
 mapping above is the contract.)

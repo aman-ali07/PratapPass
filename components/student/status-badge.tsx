@@ -45,6 +45,13 @@ const STEP_STATUS_UI: Record<
   pending: { label: "Waiting for review", variant: "outline" },
   approved: { label: "Approved", variant: "default" },
   rejected: { label: "Rejected", variant: "destructive" },
+  // The chain stopped before this step: nobody reviewed it, so it must not read
+  // as an approver's decision (KI-019).
+  cancelled: {
+    label: "Not reviewed",
+    variant: "outline",
+    className: "text-muted-foreground",
+  },
   info_requested: {
     label: "Awaiting your answer",
     variant: "outline",
