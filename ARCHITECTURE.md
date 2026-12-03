@@ -145,7 +145,7 @@ lib/
   application/         application form state
   format.ts / env.ts / utils.ts / api/
 supabase/
-  migrations/          0001…0018 (DATABASE.md is the source of truth)
+  migrations/          0001…0020 (DATABASE.md is the source of truth)
   seed.sql             synthetic demo data
 tests/                 DB-backed suites + transactional fixtures
 scripts/               test gate + opt-in dev smoke scripts

@@ -56,7 +56,7 @@ npm run typecheck && npm run lint            # already green on the current tree
 ./node_modules/.bin/supabase db push
 ```
 
-Applies all 18 migrations. It does **not** apply `seed.sql`. The `private` schema and
+Applies all 20 migrations. It does **not** apply `seed.sql`. The `private` schema and
 `private.app_secrets` table are created by 0005.
 
 ## Phase 3 — provision the production QR secret (required)
