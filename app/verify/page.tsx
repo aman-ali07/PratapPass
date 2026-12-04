@@ -89,6 +89,28 @@ const RESULT_UI: Record<GateResult, ResultUi> = {
   },
 };
 
+/**
+ * `fn_gate_verify` (0011) folds "before valid_from" and "after expires_at" into
+ * `expired`. Denying an early scan is correct, but the copy is not: a pass whose
+ * window has not opened is not dead. Presentation only — the result vocabulary,
+ * API and database stay unchanged.
+ */
+function resultUiFor(verification: GateVerification): ResultUi {
+  if (
+    verification.result === "expired" &&
+    new Date(verification.pass.validFrom) > new Date()
+  ) {
+    return {
+      title: "Pass not yet valid — do not allow exit",
+      label: "Not yet valid",
+      detail:
+        "The departure window has not opened yet — do not allow exit before the listed start time.",
+      variant: "destructive",
+    };
+  }
+  return RESULT_UI[verification.result];
+}
+
 const EXIT_STATE_LABELS: Record<GatePassSummary["exitState"], string> = {
   not_exited: "Not exited",
   exited: "Exited",
@@ -217,7 +239,7 @@ export default async function VerifyPage({
   const resolved =
     verification && verification.result !== "invalid_token" ? verification : null;
   const passSummary = resolved?.pass ?? null;
-  const resultUi = verification ? RESULT_UI[verification.result] : null;
+  const resultUi = verification ? resultUiFor(verification) : null;
 
   const canRecordExit =
     isGateStaff &&
