@@ -23,6 +23,10 @@ supabase/.temp/
 # Test coverage
 coverage/
 
+# Playwright artifacts
+test-results/
+playwright-report/
+
 # Logs
 *.log
 npm-debug.log*

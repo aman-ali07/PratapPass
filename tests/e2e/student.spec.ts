@@ -1,0 +1,62 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const STUDENT = { email: "aarav.demo@pratappass.test", password: "DemoPassw0rd!" };
+
+async function signIn(page: Page, email: string, password: string) {
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  // A live session renders the header's Sign out form; without this wait the
+  // next goto can race the sign-in redirect and bounce back to /login.
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+}
+
+/** `datetime-local` wants `YYYY-MM-DDTHH:mm` in the browser's zone. */
+function localInputValue(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+test("a student can submit a gate-pass application", async ({ page }) => {
+  await signIn(page, STUDENT.email, STUDENT.password);
+  await page.goto("/student/apply");
+
+  // "personal" is the no-document reason in the seeded rules; the default
+  // ("medical") would require a file upload.
+  await page.getByLabel("Reason", { exact: true }).click();
+  await page.getByRole("option", { name: "Personal" }).click();
+
+  const departure = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const expectedReturn = new Date(Date.now() + 30 * 60 * 60 * 1000);
+  await page.getByLabel("Departure at").fill(localInputValue(departure));
+  await page.getByLabel("Expected return").fill(localInputValue(expectedReturn));
+  await page
+    .getByLabel("Explanation")
+    .fill("E2E flow: visiting family in Kanpur for a day and returning by evening.");
+
+  await page.getByRole("button", { name: "Submit application" }).click();
+
+  await expect(page).toHaveURL(/\/student\?submitted=/);
+  await expect(page.getByRole("status")).toContainText("Application received");
+});
+
+test("a new student can register and lands on their dashboard", async ({ page }) => {
+  // Unique per run: roll numbers and emails are unique across profiles.
+  const suffix = `${Date.now()}`.slice(-8);
+  const email = `e2e.${suffix}@pratappass.test`;
+  const rollNumber = `E2E${suffix}`;
+
+  await page.goto("/register");
+  await page.getByLabel("Full name").fill("E2E Student");
+  await page.getByLabel("Roll number").fill(rollNumber);
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill("E2EPassw0rd!");
+  await page.getByRole("button", { name: "Create student account" }).click();
+
+  // Local auth has confirmations disabled, so registration yields a session.
+  await expect(page).toHaveURL(/\/student$/);
+  await expect(page.getByRole("heading", { name: "My dashboard" })).toBeVisible();
+});
