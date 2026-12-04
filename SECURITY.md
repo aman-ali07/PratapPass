@@ -65,6 +65,43 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
 Forgery resistance: approvals validate **acting role = active step's role + step order** inside the
 SECURITY DEFINER function — even a compromised client cannot pre-approve or skip the chain.
 
+### 2.1 Table privileges (least privilege, `0029`)
+
+Policies decide *which rows* a role may touch; GRANTs decide *which operations* it may attempt at
+all. RLS is not consulted for `TRUNCATE`, so a role that holds it could empty a table without a
+policy ever running. Supabase's bootstrap ACLs grant `anon`/`authenticated` the full bundle
+(`SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER`) on every new `public` table, so
+until `0029` the client roles held write capabilities that RLS alone was blocking. `0029` removes
+them, leaving:
+
+| Table | `anon` | `authenticated` |
+|---|---|---|
+| all `public` tables | `SELECT` (row-filtered by RLS) | `SELECT` (row-filtered by RLS) |
+| `profiles` | `SELECT` | `SELECT` + `UPDATE (full_name, phone)` only |
+| `notifications` | `SELECT` | `SELECT` + `UPDATE (read_at)` only |
+| `departments` | `SELECT` | `SELECT` (writes via `fn_admin_*`) |
+| `email_outbox`, `rate_limit_buckets` | none | none |
+| `private.app_secrets` | none | none |
+
+`TRUNCATE`, `REFERENCES` and `TRIGGER` are revoked from both client roles on every table and from
+the schema's default privileges, so a future migration cannot silently re-inherit them. Every write
+the product performs already runs through a `SECURITY DEFINER` function or the service role; the
+grants were defense in depth, not a working path. `tests/least-privilege.test.ts` pins the shape so
+a regression fails the suite instead of silently widening the surface.
+
+Residual, documented rather than fixed:
+
+- **`supabase_admin`'s default ACL is not ours to change.** That role owns the `public` schema's
+  baseline defaults; `postgres` can alter its own default privileges (done) but not
+  `supabase_admin`'s. A table created by a `supabase_admin`-owned process would inherit the wider
+  bundle again. The live check in `tests/least-privilege.test.ts` catches that on the next run.
+- **`notifications` keeps a column-scoped `UPDATE (read_at)`.** It is the one client-side write the
+  app intentionally performs (mark-as-read); the column grant is what confines it, so removing it
+  would break the feature rather than tighten it.
+- **`fn_gate_verify` is anon-callable and returns the holder's name and department.** A caller must
+  present the 256-bit raw token, so this is the intended read for whoever scans the QR at the gate.
+  It returns no medical content, no reason text, and no document link (§4).
+
 ## 3. Medical documents (highest-sensitivity asset)
 
 - Private bucket `medical-documents`; **no public URL mode**, ever.

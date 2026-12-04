@@ -97,5 +97,11 @@ export async function GET(
     return jsonError(500, "internal_error", "Preview could not be issued");
   }
 
-  return NextResponse.redirect(signed.signedUrl, 307);
+  // SECURITY.md §3: the signed URL is short-lived and single-use-in-spirit.
+  // A cached 307 would keep handing the same link back after it expires, so the
+  // redirect itself must not be stored by any intermediary or the browser.
+  return NextResponse.redirect(signed.signedUrl, {
+    status: 307,
+    headers: { "Cache-Control": "no-store" },
+  });
 }

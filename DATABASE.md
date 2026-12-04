@@ -36,6 +36,17 @@ object.
 
 ## 2. Core tables (required by the product brief)
 
+**Two layers, not one.** RLS decides *which rows* a role may read or change; GRANTs decide *which
+operations* it may attempt at all. Until `0029`, Supabase's bootstrap ACLs also gave `anon` and
+`authenticated` `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE`/`REFERENCES`/`TRIGGER` on every `public`
+table — capabilities RLS was the only thing blocking, and `TRUNCATE` is not governed by RLS. `0029`
+revokes them. The resulting client surface is: `SELECT` on every table (row-filtered by the policies
+below), plus exactly two column-scoped writes — `profiles(full_name, phone)` and
+`notifications(read_at)`. `departments`, `profiles` and every other row are written only through
+`SECURITY DEFINER` functions or the service role; `email_outbox`, `rate_limit_buckets` and
+`private.app_secrets` carry no client grants at all. `tests/least-privilege.test.ts` pins this shape.
+See `SECURITY.md` §2.1 for the residual risk (`supabase_admin`'s own default ACL).
+
 ### `profiles`
 `id` FK→`auth.users` CASCADE · `role user_role` DEFAULT `student` · `full_name` NOT NULL ·
 `roll_number` (students; NULL for staff — **case-insensitive unique**:
@@ -130,6 +141,27 @@ default** the T-05 seed omitted (idempotent insert), so every `gate_reason` now 
 Global defaults (`department_id IS NULL`) are editable but never deletable; deleting a department
 override reverts that department to the global default. The `(department_id, reason)` key is immutable
 after creation — moving a rule means creating the new scope and deleting the old override.
+
+## 3.1 Client role privileges (least privilege, `0029`)
+
+RLS decides rows; GRANTs decide operations. Supabase's bootstrap ACLs hand `anon` and
+`authenticated` the full bundle (`SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER`) on
+every `public` table, so before `0029` the client roles held write capabilities that only RLS was
+blocking — and RLS does not apply to `TRUNCATE` at all. `0029` revokes the unused capabilities; the
+result, verified live:
+
+| Role | Privilege on `public.*` |
+|---|---|
+| `anon` | `SELECT` only |
+| `authenticated` | `SELECT` only, plus `UPDATE (full_name, phone)` on `profiles` and `UPDATE (read_at)` on `notifications` |
+| `service_role` | full (server only; bypasses RLS by design) |
+
+`TRUNCATE`, `REFERENCES` and `TRIGGER` are also revoked from the schema's default privileges for
+both client roles, so a migration-created table cannot re-inherit them. No client role has table-wide
+`INSERT`/`UPDATE`/`DELETE` anywhere. `tests/least-privilege.test.ts` asserts the exact shape (RLS on
+every exposed table, no `TRUNCATE`/`REFERENCES`/`TRIGGER`, no table-wide write, exact column
+allowlist, storage server-only). Residual: `supabase_admin` owns the schema's baseline default ACL
+and `postgres` cannot alter it — see `SECURITY.md` §2.1.
 
 ## 4. Storage
 
@@ -233,6 +265,7 @@ Emergency/expedited: submit function emits only a `hod` step.
 | `0026_rate_limit_service_only.sql` | Closes the `0021` authorization hole: `fn_rate_limit_hit` is revoked from `public`/`anon`/`authenticated` and granted to `service_role` only. The policy (`limit`, `window`) is caller-supplied, so a client could otherwise reset its own window (`p_window_seconds = 1`) or burn another account's bucket. `lib/rate-limit.ts` is the only caller and now uses the admin client | ✅ applied — backend audit |
 | `0027_retention_purge_explicit_ids.sql` | Removes the preview→purge race in `0023`: `fn_purge_expired_medical_documents(p_retention_days, p_dry_run, p_document_ids uuid[])` falls back to "all expired" when the ids array is NULL, but when given ids it is *narrowed* by the same retention predicate. The caller deletes exactly the Storage objects it previewed, so a document crossing the expiry boundary between preview and purge can no longer leave an orphaned file (PHI past policy) | ✅ applied — backend audit |
 | `0028_rate_limit_prune_service_only.sql` | `fn_rate_limit_prune` was executable by `anon`/`authenticated`: `0021` revoked only the implicit `PUBLIC` grant, which does not remove Supabase's *direct* default grants on new functions. Waiting 60 s then pruning one's own bucket reset the counter — a rate-limit bypass. Revoked from `public`/`anon`, kept on `service_role` (the cron route is the only caller); also revokes the default anon grant on `fn_purge_expired_medical_documents` (its internal `is_admin()` check already blocked anon) | ✅ applied — backend audit |
+| `0029_least_privilege_table_grants.sql` | Least-privilege grants (§3.1): revokes `TRUNCATE`/`REFERENCES`/`TRIGGER` (RLS does not govern `TRUNCATE`) from `anon`/`authenticated` on every `public` table and from the schema's default privileges; removes Supabase's bootstrap `INSERT`/`UPDATE`/`DELETE` on `departments` and `INSERT`/`DELETE` on `profiles`; re-asserts the 0002 column scope (`UPDATE (full_name, phone)` on `profiles`, `UPDATE (read_at)` on `notifications`). No data rewrite; every app write already went through definer functions/service role | ✅ applied — Supabase security audit |
 | `0030_fk_coverage_indexes.sql` | Referencing-side indexes for the nine foreign-key columns that had no leading index (`approval_actions.actor_id`/`step_id`, `approval_steps.assigned_to`/`decided_by`, `audit_logs.actor_id`, `gate_verification_logs.gate_user_id`, `medical_documents.uploaded_by`, `notifications.application_id`, `email_outbox.notification_id`). Integrity was never at risk — every FK was already enforced — but parent deletes/updates scanned the child table, which is the account-deletion and retention path. Index-only; no grants or behaviour change | ✅ applied — db-integrity audit |
 | `0031_account_deletion_guard.sql` | Turns the emergent "account with history cannot be deleted" behaviour into a stated contract: `forbid_historical_account_delete()` + `BEFORE DELETE` trigger on `profiles` raises one named, actionable error (`This account has workflow history and cannot be deleted; deactivate it instead`, hint pointing at `fn_admin_set_user_active(id, false)`) *before* any cascade runs. Freshly provisioned accounts with no history still delete (admin provisioning rollback). Append-only history and `ON DELETE RESTRICT` are unchanged | ✅ applied — db-integrity audit |
 | `supabase/seed.sql` | **synthetic** demo data only (§8) — identities incl. GoTrue-required `auth.users` shape (zero-uuid `instance_id`, provider `raw_app_meta_data`, empty token strings) + `auth.identities` rows; fixed UUIDs; every insert idempotent (`on conflict`/`where not exists`) | ✅ T-05 |

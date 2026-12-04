@@ -43,13 +43,30 @@ Legend: ⬜ planned · 🟨 in progress · ✅ done · 🚫 dropped.
   cascade; fresh accounts still delete. `supabase/rollback/` adds `0030`/`0031` down scripts, each
   executed once on the sandbox (drop → probe → re-apply) and never read by `db push`/`db reset`.
   `tests/migrations.test.ts` enforces unique `NNNN` prefixes / `NNNN_snake_case.sql` / non-empty
-  files (no contiguity, so a parallel workstream's reserved `0029` does not fail a clean checkout);
-  `tests/account-lifecycle.test.ts` + `tests/fixtures/account-lifecycle.sql` pin fresh-delete,
-  history-refusal and audit-only refusal. **Evidence**: `vitest run tests/migrations.test.ts
-  tests/account-lifecycle.test.ts` → 4/4; full suite 41/44 with the only 3 failures in the
-  concurrent agent's `tests/least-privilege.test.ts` (asserts `0029`, untracked and not applied to
-  the sandbox — neither `0030` nor `0031` touches grants). See `QA_REPORT.md` §4.5 residual table,
-  `DATABASE.md` §7.1, `KNOWN_ISSUES.md` KI-021/KI-022.
+  files (no contiguity, so a parallel workstream's reserved migration number does not fail a clean
+  checkout); `tests/account-lifecycle.test.ts` + `tests/fixtures/account-lifecycle.sql` pin
+  fresh-delete, history-refusal and audit-only refusal. **Evidence**: `0030`/`0031` applied to the
+  sandbox (nine FK indexes present, `profiles_forbid_historical_delete` trigger + function live);
+  fixture made seed-agnostic (counts captured before the refused delete, not hard-coded, because the
+  seed gives student1 twelve applications, not two); `npm test` **44/44**, `typecheck`/`lint`/`build`
+  exit 0. See `QA_REPORT.md` §4.5 residual table, `DATABASE.md` §7.1, `KNOWN_ISSUES.md`
+  KI-021/KI-022.
+
+- **Supabase security audit (2026-12-04)**: full-stack review of config, auth/session, schema, RLS,
+  storage, DB functions, API keys and env against the live local stack (12-point checklist). Fixed:
+  table privileges were wider than RLS needed — `0029_least_privilege_table_grants.sql` revokes
+  `TRUNCATE`/`REFERENCES`/`TRIGGER` and the unused `INSERT`/`UPDATE`/`DELETE` from `anon`/`authenticated`
+  (now `SELECT` only, plus column-scoped `UPDATE (full_name, phone)` on `profiles` and
+  `UPDATE (read_at)` on `notifications`); Supabase auth cookies are now `httpOnly` via a shared
+  `lib/supabase/cookie-options.ts` (no browser client holds the session, so XSS cannot read
+  `document.cookie`). Verified: anon sees 0 rows; student1 sees only its own 12 of 13 applications and
+  own profile only; admin sees 13; student `fn_admin_list_users()` → `Only administrators may manage
+  users`; anon has no admin-RPC execute; `storage.objects` RLS on with **0 policies**, bucket private,
+  and a real object is readable by service role (200) but `[]`/400 for `anon`; no `service_role`/secret
+  in `.next/static`; no realtime publication; every `SECURITY DEFINER` fn pins `search_path`;
+  account ban→deactivate→login-refused→reactivate→login-200 lifecycle proven. Evidence: `npm test`
+  44/44 (`tests/least-privilege.test.ts` pins the grant shape), live RLS/isolation matrices, Playwright
+  session probe 9/9 ×2. Residual risks: `KNOWN_ISSUES.md` KI-027/028/029; `SECURITY.md` §2.1.
 
 - **Backend audit (2026-12-04)**: every route handler, the nine server-action modules (21 actions), middleware,
   `lib/**`, and the SQL functions/RLS in `0001`–`0028` reviewed against the live local database.

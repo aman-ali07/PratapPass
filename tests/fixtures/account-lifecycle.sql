@@ -49,7 +49,16 @@ select pg_temp.expect_eq(
   '0', 'history-free account is deletable (provisioning rollback path)');
 
 -- 2) Contract: the seeded student owns applications and an uploaded medical
---    document, so their sign-in account must be refused by name.
+--    document, so their sign-in account must be refused by name. Counts are
+--    captured rather than hard-coded so this stays true regardless of how many
+--    rows the seed happens to create for that student.
+select count(*)::text as apps_before
+from public.gate_pass_applications
+where student_id = current_setting('test.student_cse')::uuid \gset
+select count(*)::text as docs_before
+from public.medical_documents
+where uploaded_by = current_setting('test.student_cse')::uuid \gset
+
 select pg_temp.expect_error(
   format('delete from auth.users where id = %L', current_setting('test.student_cse')),
   'This account has workflow history and cannot be deleted%',
@@ -63,12 +72,12 @@ select pg_temp.expect_eq(
 select pg_temp.expect_eq(
   (select count(*)::text from public.gate_pass_applications
     where student_id = current_setting('test.student_cse')::uuid),
-  '2', 'refused delete leaves the application history in place');
+  :'apps_before', 'refused delete leaves the application history in place');
 
 select pg_temp.expect_eq(
   (select count(*)::text from public.medical_documents
     where uploaded_by = current_setting('test.student_cse')::uuid),
-  '1', 'refused delete leaves the uploaded document in place');
+  :'docs_before', 'refused delete leaves the uploaded document in place');
 
 -- 3) Audit branch: a history-free account that is only referenced by an audit
 --    entry is still pinned — the trail must keep its actor (0014 RESTRICT).
