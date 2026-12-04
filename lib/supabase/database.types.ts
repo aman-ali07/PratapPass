@@ -147,6 +147,26 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"email_outbox": {
+                  Row: {
+                    "attempts": number,"body": string,"created_at": string,"id": string,"last_error": string | null,"notification_id": string | null,"recipient_email": string,"sent_at": string | null,"status": string,"subject": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"body": string,"created_at"?: string,"id"?: string,"last_error"?: string | null,"notification_id"?: string | null,"recipient_email": string,"sent_at"?: string | null,"status"?: string,"subject": string
+                  }
+                  Update: {
+                    "attempts"?: number,"body"?: string,"created_at"?: string,"id"?: string,"last_error"?: string | null,"notification_id"?: string | null,"recipient_email"?: string,"sent_at"?: string | null,"status"?: string,"subject"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "email_outbox_notification_id_fkey"
+      columns: ["notification_id"]
+isOneToOne: false
+      referencedRelation: "notifications"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"gate_pass_applications": {
                   Row: {
                     "additional_info": string | null,"created_at": string,"decided_at": string | null,"department_id": string,"departure_at": string,"expected_return_at": string,"explanation": string,"id": string,"reason": Database["public"]['Enums']["gate_reason"],"status": Database["public"]['Enums']["app_status"],"student_id": string,"submitted_at": string,"updated_at": string
@@ -290,6 +310,20 @@ isOneToOne: false
       referencedRelation: "departments"
       referencedColumns: ["id"]
     }
+                  ]
+                },"rate_limit_buckets": {
+                  Row: {
+                    "bucket": string,"hits": number,"window_start": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bucket": string,"hits": number,"window_start": string
+                  }
+                  Update: {
+                    "bucket"?: string,"hits"?: number,"window_start"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 }
           }
@@ -485,6 +519,9 @@ isOneToOne: false
 "fn_gate_verify":
 { Args: { "p_token_or_code": string }; Returns: Json
                            },
+"fn_health":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "fn_issue_pass":
 { Args: { "p_application_id": string }; Returns: {
               "application_id": string,
@@ -510,6 +547,17 @@ isOneToOne: false
                            },
 "fn_provide_info":
 { Args: { "p_application_id": string,"p_text": string }; Returns: undefined
+                           },
+"fn_purge_expired_medical_documents":
+{ Args: { "p_document_ids"?: string[],"p_dry_run"?: boolean,"p_retention_days"?: number }; Returns: {
+              "document_id": string,"storage_path": string
+            }[]
+                           },
+"fn_rate_limit_hit":
+{ Args: { "p_bucket": string,"p_limit": number,"p_window_seconds": number }; Returns: boolean
+                           },
+"fn_rate_limit_prune":
+{ Args: { "p_older_than_seconds"?: number }; Returns: number
                            },
 "fn_rule_for_reason":
 { Args: { "p_reason": Database["public"]['Enums']["gate_reason"] }; Returns: {

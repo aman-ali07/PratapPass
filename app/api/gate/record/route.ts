@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 
 import { jsonError } from "@/lib/api/json-error";
 import { recordGateEvent } from "@/lib/gate/record";
+import {
+  RATE_LIMITED_MESSAGE,
+  RATE_LIMITS,
+  callerFingerprint,
+  isRateLimited,
+} from "@/lib/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { gateRecordRequestSchema } from "@/lib/validation/gate";
 
@@ -30,6 +36,19 @@ export async function POST(request: Request) {
   const { token, event } = parsed.data;
 
   const supabase = await createSupabaseServerClient();
+
+  if (
+    await isRateLimited(
+      `gate:record:${callerFingerprint(request.headers)}`,
+      RATE_LIMITS.gateRecord,
+    )
+  ) {
+    return jsonError(429, "rate_limited", RATE_LIMITED_MESSAGE, {
+      "Retry-After": "60",
+      ...NO_STORE,
+    });
+  }
+
   const {
     data: { user },
   } = await supabase.auth.getUser();

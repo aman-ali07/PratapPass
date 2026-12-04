@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 
 import { jsonError } from "@/lib/api/json-error";
 import { verifyGatePass } from "@/lib/gate/verify";
+import {
+  RATE_LIMITED_MESSAGE,
+  RATE_LIMITS,
+  callerFingerprint,
+  isRateLimited,
+} from "@/lib/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { gateVerifyRequestSchema } from "@/lib/validation/gate";
 
@@ -28,6 +34,22 @@ export async function POST(request: Request) {
   }
 
   const supabase = await createSupabaseServerClient();
+
+  // Anonymous, credential-bearing endpoint: throttle by source before any DB
+  // work (C-2). The 256-bit token makes guessing impractical; this bounds the
+  // compute/DB path and noisy scanners.
+  if (
+    await isRateLimited(
+      `gate:verify:${callerFingerprint(request.headers)}`,
+      RATE_LIMITS.gateVerify,
+    )
+  ) {
+    return jsonError(429, "rate_limited", RATE_LIMITED_MESSAGE, {
+      "Retry-After": "60",
+      ...NO_STORE,
+    });
+  }
+
   try {
     const verification = await verifyGatePass(supabase, parsed.data.token);
     return NextResponse.json(
