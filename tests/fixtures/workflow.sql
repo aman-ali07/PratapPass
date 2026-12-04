@@ -168,7 +168,7 @@ begin
   perform pg_temp.expect_error(
     format('select public.fn_provide_info(%L, %L)',
       current_setting('test.app_id')::uuid, 'foreign answer'),
-    'Only the owning student may provide information',
+    'Only the owning applicant may provide information',
     'foreign student cannot answer');
 end $$;
 
