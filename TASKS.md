@@ -35,6 +35,22 @@ Legend: ⬜ planned · 🟨 in progress · ✅ done · 🚫 dropped.
   Findings + residual risks in `QA_REPORT.md` §4.5, `KNOWN_ISSUES.md` KI-021/KI-022, rollback
   policy in `DATABASE.md` §7.1.
 
+- **Database integrity audit — residual-risk closure (2026-12-04)**: the four risks recorded after
+  the first pass are now closed or bounded. `0030_fk_coverage_indexes.sql` adds the nine
+  referencing-side FK indexes (`public` index count `37 → 46`, all valid; `Seq Scan → Index Scan`
+  under `explain`). `0031_account_deletion_guard.sql` turns "delete an account with history fails"
+  into a named `P0001` guard on `profiles` (friendly message + deactivate hint) that runs before any
+  cascade; fresh accounts still delete. `supabase/rollback/` adds `0030`/`0031` down scripts, each
+  executed once on the sandbox (drop → probe → re-apply) and never read by `db push`/`db reset`.
+  `tests/migrations.test.ts` enforces unique `NNNN` prefixes / `NNNN_snake_case.sql` / non-empty
+  files (no contiguity, so a parallel workstream's reserved `0029` does not fail a clean checkout);
+  `tests/account-lifecycle.test.ts` + `tests/fixtures/account-lifecycle.sql` pin fresh-delete,
+  history-refusal and audit-only refusal. **Evidence**: `vitest run tests/migrations.test.ts
+  tests/account-lifecycle.test.ts` → 4/4; full suite 41/44 with the only 3 failures in the
+  concurrent agent's `tests/least-privilege.test.ts` (asserts `0029`, untracked and not applied to
+  the sandbox — neither `0030` nor `0031` touches grants). See `QA_REPORT.md` §4.5 residual table,
+  `DATABASE.md` §7.1, `KNOWN_ISSUES.md` KI-021/KI-022.
+
 - **Backend audit (2026-12-04)**: every route handler, the nine server-action modules (21 actions), middleware,
   `lib/**`, and the SQL functions/RLS in `0001`–`0028` reviewed against the live local database.
   Fixed: the rate-limit RPC was client-callable (`0026`), the retention purge could orphan a file

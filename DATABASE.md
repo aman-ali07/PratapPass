@@ -1,11 +1,12 @@
 # DATABASE — PratapPass
 
-Status: **migrations 0001–0028 applied and verified** (T-02 auth slice + T-02a hotfix → T-05 seed →
+Status: **migrations 0001–0028 and 0030–0031 applied and verified** (T-02 auth slice + T-02a hotfix → T-05 seed →
 T-06 storage/cap → T-08 staff/student profile read → T-10 guarded QR token re-derivation → T-11
 public gate classification → T-12a/b/c admin functions → T-13 analytics/audit → T-18 reject cancels
 the rest of the chain → 0019 admin session revocation + user deactivation → 0020 rule lookup for the
-student form → T-21 operations + audit migrations 0021–0025 → backend-audit 0026–0028; T-15 adds
-tests, no migration).
+student form → T-21 operations + audit migrations 0021–0025 → backend-audit 0026–0028 →
+db-integrity audit 0030–0031 (`0029` is the concurrent least-privilege workstream); T-15 adds tests,
+no migration).
 demo seed lives OUTSIDE migrations in `supabase/seed.sql` (this document is the normative source).
 
 > **Type generation quirk (toolchain).** The pinned CLI (`supabase` 2.121.0) emits generated types
@@ -232,6 +233,8 @@ Emergency/expedited: submit function emits only a `hod` step.
 | `0026_rate_limit_service_only.sql` | Closes the `0021` authorization hole: `fn_rate_limit_hit` is revoked from `public`/`anon`/`authenticated` and granted to `service_role` only. The policy (`limit`, `window`) is caller-supplied, so a client could otherwise reset its own window (`p_window_seconds = 1`) or burn another account's bucket. `lib/rate-limit.ts` is the only caller and now uses the admin client | ✅ applied — backend audit |
 | `0027_retention_purge_explicit_ids.sql` | Removes the preview→purge race in `0023`: `fn_purge_expired_medical_documents(p_retention_days, p_dry_run, p_document_ids uuid[])` falls back to "all expired" when the ids array is NULL, but when given ids it is *narrowed* by the same retention predicate. The caller deletes exactly the Storage objects it previewed, so a document crossing the expiry boundary between preview and purge can no longer leave an orphaned file (PHI past policy) | ✅ applied — backend audit |
 | `0028_rate_limit_prune_service_only.sql` | `fn_rate_limit_prune` was executable by `anon`/`authenticated`: `0021` revoked only the implicit `PUBLIC` grant, which does not remove Supabase's *direct* default grants on new functions. Waiting 60 s then pruning one's own bucket reset the counter — a rate-limit bypass. Revoked from `public`/`anon`, kept on `service_role` (the cron route is the only caller); also revokes the default anon grant on `fn_purge_expired_medical_documents` (its internal `is_admin()` check already blocked anon) | ✅ applied — backend audit |
+| `0030_fk_coverage_indexes.sql` | Referencing-side indexes for the nine foreign-key columns that had no leading index (`approval_actions.actor_id`/`step_id`, `approval_steps.assigned_to`/`decided_by`, `audit_logs.actor_id`, `gate_verification_logs.gate_user_id`, `medical_documents.uploaded_by`, `notifications.application_id`, `email_outbox.notification_id`). Integrity was never at risk — every FK was already enforced — but parent deletes/updates scanned the child table, which is the account-deletion and retention path. Index-only; no grants or behaviour change | ✅ applied — db-integrity audit |
+| `0031_account_deletion_guard.sql` | Turns the emergent "account with history cannot be deleted" behaviour into a stated contract: `forbid_historical_account_delete()` + `BEFORE DELETE` trigger on `profiles` raises one named, actionable error (`This account has workflow history and cannot be deleted; deactivate it instead`, hint pointing at `fn_admin_set_user_active(id, false)`) *before* any cascade runs. Freshly provisioned accounts with no history still delete (admin provisioning rollback). Append-only history and `ON DELETE RESTRICT` are unchanged | ✅ applied — db-integrity audit |
 | `supabase/seed.sql` | **synthetic** demo data only (§8) — identities incl. GoTrue-required `auth.users` shape (zero-uuid `instance_id`, provider `raw_app_meta_data`, empty token strings) + `auth.identities` rows; fixed UUIDs; every insert idempotent (`on conflict`/`where not exists`) | ✅ T-05 |
 
 Run: `supabase db reset` (local; migrations apply on `start`/`reset`) / applied to the cloud project
@@ -254,6 +257,15 @@ privilege/behaviour probes (see `QA_REPORT.md` §26). Both are `create or replac
 them; that replay has **not** been re-run since they were added, and is part of the go-live
 checklist (`docs/GO_LIVE.md`).
 
+**Migrations `0030`–`0031` were applied with `psql -f` to the disposable audit sandbox and verified
+there, not replayed through `db push`.** `0030` is index-only: after it ran, `public` held 46 indexes
+(37 before) and every new index was valid; `\d` showed no other change. `0031` adds a function and a
+`BEFORE DELETE` trigger, both present after applying. `tests/migrations.test.ts` additionally
+enforces that every migration filename matches `NNNN_snake_case.sql` with a unique four-digit prefix
+starting at `0001` — it checks uniqueness, format and non-emptiness, **not** strict contiguity, so a
+number reserved by a parallel workstream (as `0029` is) does not fail a clean checkout. Gaps are
+harmless; duplicate numbers are the real failure.
+
 **The grants assumption matters.** `0001` creates tables inside the `public` schema already
 provisioned by Supabase. A hand-rolled "clean" replay that only does
 `drop schema public cascade; create schema public;` strips the baseline `USAGE`/default
@@ -274,14 +286,28 @@ therefore:
    `CHECK` must name, in the migration header, the forward migration that would restore the shape
    and whether the dropped data is recoverable.
 
-None of the audit fixes (`0024`–`0028`) are data-destructive: they add constraints (after a
-one-shot repair of rows that violated them), add indexes, change function grants, and replace
-function bodies that can be replaced again. To undo `0024`/`0025` in an emergency, re-apply the
-previous function bodies from `0005`/`0018` and `DROP` the three `CHECK`s and two partial indexes —
+None of the audit fixes (`0024`–`0028`, `0030`–`0031`) are data-destructive: they add constraints
+(after a one-shot repair of rows that violated them), add indexes, change function grants, and
+replace function bodies that can be replaced again. To undo `0024`/`0025` in an emergency, re-apply
+the previous function bodies from `0005`/`0018` and `DROP` the three `CHECK`s and two partial indexes —
 all listed in the migration files. `0026`/`0028` are reverted by granting EXECUTE back to
 `anon`/`authenticated` (**do not** — that re-opens the bypass); `0027` by re-applying
 `0023`'s two-argument body (do **not** do that without also reverting `lib/documents/retention.ts`,
 which passes the third argument).
+
+**Short, mechanical reverses are checked into `supabase/rollback/`, and were executed once.**
+`supabase db push`/`db reset` never read that directory; it is documentation and a rehearsed script,
+not an automatic down path. Two exist today:
+
+| Forward | Down script | Verified reverse |
+|---|---|---|
+| `0030_fk_coverage_indexes.sql` | `0030_fk_coverage_indexes_down.sql` | `DROP INDEX` the nine named indexes → `public` index count `46 → 37`, all nine names absent from `pg_indexes` → re-apply → `37 → 46` |
+| `0031_account_deletion_guard.sql` | `0031_account_deletion_guard_down.sql` | `DROP TRIGGER`/`DROP FUNCTION` → deleting a seeded student fails with the raw FK error (`medical_documents_uploaded_by_fkey`) → re-apply → the named guard error with the deactivate hint returns |
+
+Both reverse runs were executed against the disposable `pp_audit_sandbox`, and both were re-applied
+afterwards. The procedure, the "never run a down file against a database that never had the forward"
+warning, and the "no down script for data changes — use PITR" rule live in
+`supabase/rollback/README.md`.
 
 ## 8. Seed data policy
 

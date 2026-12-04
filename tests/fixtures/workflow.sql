@@ -142,6 +142,12 @@ begin
   select * into v_step from public.approval_steps
    where application_id = v_app_id and step_order = 1;
   perform pg_temp.expect_eq(v_step.status::text, 'pending', 'provide_info: step resumed');
+  -- Reopening a step must clear the previous decision: migration 0024 added a
+  -- CHECK that a pending step carries no decided_by/decided_at.
+  perform pg_temp.expect_eq((v_step.decided_by is null)::text, 'true',
+    'provide_info: decision actor cleared');
+  perform pg_temp.expect_eq((v_step.decided_at is null)::text, 'true',
+    'provide_info: decision time cleared');
   select count(*) into v_actions from public.approval_actions
    where application_id = v_app_id and action = 'provide_info';
   perform pg_temp.expect_eq(v_actions::text, '1', 'provide_info: action recorded');
