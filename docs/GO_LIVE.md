@@ -52,12 +52,27 @@ npm run typecheck && npm run lint            # already green on the current tree
 ## Phase 2 — push schema (migrations only)
 
 ```bash
-./node_modules/.bin/supabase db push --dry-run   # review 0001…0020
+./node_modules/.bin/supabase db push --dry-run   # review 0001…0028
 ./node_modules/.bin/supabase db push
 ```
 
-Applies all 20 migrations. It does **not** apply `seed.sql`. The `private` schema and
+Applies all 28 migrations. It does **not** apply `seed.sql`. The `private` schema and
 `private.app_secrets` table are created by 0005.
+
+**Executed 2026-12-04.** The cloud project `qmghbvrbruohbpcvcoah` was already provisioned,
+so `supabase link` was not needed. `db push --db-url <URI>` connects directly, which also
+avoids requiring a CLI access token. Two details of the supplied connection URI had to be
+corrected first:
+
+- the pooler hostname must be `aws-1-ap-southeast-1.pooler.supabase.com` (the record in
+  `.env` omitted the `aws-1-` prefix and did not resolve, and the `aws-0-` cluster does not
+  host this tenant);
+- the password contains `@`, so it must be percent-encoded (`%40`) before the URI is
+  parsed — otherwise the host is misread.
+
+The dry run showed all 28 migrations pending (a clean database) and no destructive SQL.
+`db push` then applied 0001–0028 in order; a second `--dry-run` reported
+`{"upToDate":true,"migrations":[]}`. No seed data was applied.
 
 ## Phase 3 — provision the production QR secret (required)
 
@@ -137,6 +152,50 @@ npm run build && npm run start -- -p 3100
 # then submit a request, approve, open the QR, hit /verify
 ```
 
+## Phase 5.5 — auth email templates, notifications, crons
+
+Supabase sends the confirmation and recovery mails from its own templates; the app only
+receives the result. Two templates must be adjusted so the links land on our callback instead of
+the raw Supabase verifier:
+
+**Authentication → Email Templates → Reset Password** (required for cross-device recovery —
+a laptop request can be opened on a phone, where no PKCE verifier cookie exists):
+
+```html
+<a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password">
+  Reset your PratapPass password
+</a>
+```
+
+`/auth/callback` verifies the hash with `verifyOtp({ type: "recovery" })`, creates a short-lived
+session and sends the user to `/reset-password`. Only `type=recovery` is honoured for token hashes;
+anything else is redirected to `/forgot-password?error=link`.
+
+**Confirm signup** — the app handles the default `{{ .ConfirmationURL }}` template: GoTrue confirms
+the address and redirects to the Site URL; the student then signs in with the same credentials. Do
+not point this template at `/auth/callback` — that endpoint only exchanges recovery credentials.
+
+**Notification mail** (decisions, gate reminders) does not use Supabase: `0022` mirrors every
+`notifications` insert into `email_outbox`, and `/api/cron/email-outbox` drains it through Resend.
+Add these to the deployment environment:
+
+```
+RESEND_API_KEY=re_...                 # server-only
+EMAIL_FROM="PratapPass <no-reply@<your-domain>>"   # must be a verified Resend domain
+CRON_SECRET=<openssl rand -hex 32>    # shared with Vercel's cron invocations
+```
+
+`vercel.json` schedules the two crons (`*/5` outbox, monthly purge). Vercel Cron calls them with
+`Authorization: Bearer $CRON_SECRET`; without `CRON_SECRET` every call returns `401`, and without
+`RESEND_API_KEY` the outbox route returns `503` (in-app notifications still work). Enable the cron
+jobs in the Vercel project settings; the purge path stays disabled for real data until the
+institution confirms the retention period (KI-008).
+
+**Readiness probe** — point the platform health check (or uptime monitor) at `GET /api/health`:
+`200 {"status":"ok"}` only when the database answers `fn_health()`, otherwise `503`. The probe
+exposes no counts, versions or identifiers.
+
+
 ## Phase 6 — deploy to Vercel
 
 1. Import the repo; framework preset Next.js.
@@ -152,6 +211,10 @@ npm run build && npm run start -- -p 3100
 - [ ] Submit → faculty approve → HOD approve → QR renders → `/verify` shows valid, exit/return logs.
 - [ ] Reject at step 1 leaves the later step `cancelled` (T-18 regression behavior).
 - [ ] `qr_token_secret` is the production value (a QR issued before Phase 3 would not verify).
+- [ ] `GET /api/health` returns `200 {"status":"ok"}`; `GET /api/cron/email-outbox` without the
+      bearer secret returns `401`.
+- [ ] A "Forgot password?" request from one device opens on another and reaches `/reset-password`
+      (proves the `{{ .TokenHash }}` template above).
 - [ ] No secret appears in the deployed bundle (`grep -r "eyJ" .next/static` returns nothing).
 - [ ] Update `KNOWN_ISSUES.md` KI-002 → resolved and `TASKS.md` T-19 → done with real evidence.
 
@@ -160,5 +223,7 @@ npm run build && npm run start -- -p 3100
 - Local `[analytics] enabled = false` (KI-010) is a host-specific Docker logging issue, not a
   cloud setting.
 - Local email confirmations are off; cloud is on — the register flow handles both
-  (`needs-email-confirmation` path).
-- Rate limiting (KI-009) should be enabled at Vercel/Supabase before public exposure.
+  (`needs-email-confirmation` path) and the Phase 5.5 template keeps the link on our callback.
+- Rate limiting is implemented in Postgres (`0021`) and covers sign-in, reset, sign-up and both gate
+  routes; no Vercel/Supabase setting is needed for it. Edge bot protection at the platform level
+  remains optional hardening, not a missing feature.

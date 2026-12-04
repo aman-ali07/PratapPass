@@ -42,15 +42,19 @@ directly.
 | `createRuleAction(prevState, formData)` | admin | departmentId (uuid shape), reason ∈ `medical \| personal \| emergency \| other`, chain (one of the four supported presets), requiresMedicalDocument (checkbox), passValidityHours (1–720) | Zod boundary (incl. emergency ⇒ `hod` only) + `fn_admin_create_rule`; the database re-validates chain shape, department existence, and the duplicate `(department, reason)` key; audit `admin.rule_created`; success state resets the form |
 | `updateRuleAction(prevState, formData)` | admin | ruleId (uuid shape), chain, requiresMedicalDocument, passValidityHours | Zod boundary + `fn_admin_update_rule`; the stored `(department, reason)` key is authoritative — the action never sends it, so a rule cannot be moved between scopes; audit `admin.rule_updated` (previous + new chain); emergency cannot be edited away from `["hod"]` |
 | `deleteRuleAction(prevState, formData)` | admin | ruleId (uuid shape) | `fn_admin_delete_rule`; **global defaults refuse** (edit instead), overrides delete and revert that department to the global rule; audit `admin.rule_deleted`; success redirects to `/admin/rules?notice=deleted` |
+| `purgeDocumentsAction()` | admin | — (uses the configured retention period) | `requireAdmin` first, then the service-role storage client (never constructed for a non-admin); deletes exactly the expired documents it previewed, passes their ids to `fn_purge_expired_medical_documents` so rows and objects cannot drift (`0027`), and reports the count; the RPC re-checks the admin role and still applies the retention predicate |
 
 ## 3. Route handlers (public-facing/programmatic)
 
 | Endpoint | Method | Auth | Request | Response |
 |---|---|---|---|---|
 | `/api/passes/[id]/qr` | GET | student owner / admin | — | QR encoding `{SITE}/verify?token=…`; SVG default, `?format=png` (512 px, raster for downloads/machine checks), `?download=1` → attachment; `Cache-Control: no-store` (the QR **is** the credential); raw token re-derived by `fn_pass_qr_token` under the caller's session; unknown **and out-of-scope ids return the same 404**; anonymous → 401 envelope |
-| `/api/documents/[id]` | GET | student owner, scoped approver, admin | — | `307` to short-lived signed URL (≤5 min) **after** audit append `document.signed_url_issued`; unknown **and out-of-scope ids return the same 404** (no existence oracle); audit failure fails closed (no URL is handed out) |
-| `/api/gate/verify` | POST | none (token is the credential) | `{ token }` | read-only classification `{ result, pass: { holder_name, department, departure_window: { valid_from, expires_at }, exit_state } or null }` — **no reason, no medical data, no doc links**. Anonymous callers: raw 64-hex token only (pass codes refused — 24-bit); security/admin may also send a code. `Cache-Control: no-store` |
-| `/api/gate/record` | POST | security/admin | `{ token, event: "exit" \| "return" \| "rejection" }` | `{ result }`; appends one `gate_verification_logs` row (unknown token → `invalid_token`, no row); 401 anonymous / 403 other roles; `Cache-Control: no-store` |
+| `/api/documents/[id]` | GET | student owner, scoped approver, admin | — | `307` to short-lived signed URL (≤5 min) **after** audit append `document.signed_url_issued`; unknown **and out-of-scope ids return the same 404** (no existence oracle); audit failure fails closed (no URL is handed out); `Cache-Control: no-store` on the redirect |
+| `/api/gate/verify` | POST | none (token is the credential) | `{ token }` | read-only classification `{ result, pass: { holder_name, department, departure_window: { valid_from, expires_at }, exit_state } or null }` — **no reason, no medical data, no doc links**. Anonymous callers: raw 64-hex token only (pass codes refused — 24-bit); security/admin may also send a code. Per-IP rate limit (`429`), `Cache-Control: no-store` |
+| `/api/gate/record` | POST | security/admin | `{ token, event: "exit" \| "return" \| "rejection" }` | `{ result }`; appends one `gate_verification_logs` row (unknown token → `invalid_token`, no row); 401 anonymous / 403 other roles; per-actor rate limit (`429`); `Cache-Control: no-store` |
+| `/api/health` | GET | none | — | readiness probe: `{ status: "ok" }` `200`, or `{ status: "unavailable" }` `503` when the database is unreachable or `fn_health()` returns anything but `{ok:true}`; reports no counts, versions or identifiers; `Cache-Control: no-store` |
+| `/api/cron/email-outbox` | GET, POST | `Authorization: Bearer $CRON_SECRET` (timing-safe; unset secret ⇒ `401`) | — | drains up to 20 `pending` outbox rows through Resend: claims each row with an `attempts` compare-and-swap (one sender per row), marks `sent` on success, retries to `MAX_ATTEMPTS=5` then `failed`; `200 { processed, sent, failed }`; `503` when `RESEND_API_KEY` is unset; `500` on an unexpected failure |
+| `/api/cron/purge-documents` | GET, POST | same cron secret | — | runs `fn_purge_expired_medical_documents` (default 365 days) with `p_document_ids` = the ids whose Storage objects it just deleted, so rows and files cannot drift; `200 { removed, retentionDays }`; `401`/`500` |
 
 `/verify` itself is a **public server-rendered page** (reads `?token=`, calls the read-only
 `fn_gate_verify`) — the QR encodes the page URL, so scanning requires no native app. Holder, pass
@@ -93,7 +97,14 @@ department (department override → global default, the same order `fn_submit_ap
 - Stale decisions (another approver acted while the form was open) surface as `409 conflict` /
   re-synced state — never a silent overwrite.
 - File rejections enumerate concrete reasons (type/size/count).
-- Rate limiting: add a per-IP/identity limiter on `/api/gate/verify` + submit actions when the
-  platform goes live (tracked in `KNOWN_ISSUES.md` KI); not in MVP scope.
+- Rate limiting is **implemented** (`0021` + `0026`): a fixed-window Postgres counter keyed
+  `<route>:<fingerprint>`, called through the service role from `lib/rate-limit.ts` only. It covers
+  sign-in, password reset/forgot, student sign-up, gate verify and gate record. `/api/gate/verify`
+  and `/api/gate/record` return `429` **before** touching the workflow; the public `/verify` page
+  relies on the token being unguessable (256-bit) rather than a limiter. The limiter **fails open**
+  if Postgres is unreachable (the database is required by every protected flow anyway) — noted in
+  `KNOWN_ISSUES.md`.
+- Logging is `console.error` with identifiers/messages only — never tokens, passwords, emails or
+  document contents. There is no log aggregator yet (`KI-002` deployment gap).
 - Audit trail: `SE-1..AD-5` audit events (`DATABASE.md` §2 `audit_logs`) emitted on submissions,
   document URL issuance, decisions, gate events, staff/admin mutations.

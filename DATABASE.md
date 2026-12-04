@@ -1,10 +1,11 @@
 # DATABASE — PratapPass
 
-Status: **migrations 0001–0020 applied** (T-02 auth slice + T-02a hotfix → T-05 seed → T-06
-storage/cap → T-08 staff/student profile read → T-10 guarded QR token re-derivation → T-11 public
-gate classification → T-12a/b/c admin functions → T-13 analytics/audit → T-18 reject cancels the
-rest of the chain → 0019 admin session revocation + user deactivation → 0020 rule lookup for the
-student form; T-15 adds tests, no migration);
+Status: **migrations 0001–0028 applied and verified** (T-02 auth slice + T-02a hotfix → T-05 seed →
+T-06 storage/cap → T-08 staff/student profile read → T-10 guarded QR token re-derivation → T-11
+public gate classification → T-12a/b/c admin functions → T-13 analytics/audit → T-18 reject cancels
+the rest of the chain → 0019 admin session revocation + user deactivation → 0020 rule lookup for the
+student form → T-21 operations + audit migrations 0021–0025 → backend-audit 0026–0028; T-15 adds
+tests, no migration).
 demo seed lives OUTSIDE migrations in `supabase/seed.sql` (this document is the normative source).
 
 > **Type generation quirk (toolchain).** The pinned CLI (`supabase` 2.121.0) emits generated types
@@ -17,7 +18,9 @@ demo seed lives OUTSIDE migrations in `supabase/seed.sql` (this document is the 
 Conventions: UUID PKs (`gen_random_uuid()`), `created_at`/`updated_at` `timestamptz` not null
 defaults via trigger touch, all FKs explicit, RLS **enabled on every table**, enforcement of
 workflow through `SECURITY DEFINER` functions — clients receive no direct UPDATE grant on
-workflow-relevant columns.
+workflow-relevant columns. There are **no views or materialized views**; reporting reads go through
+the `fn_admin_analytics*` definer functions so RLS-free aggregates are never exposed as a queryable
+object.
 
 ## 1. Enums
 
@@ -186,8 +189,15 @@ Emergency/expedited: submit function emits only a `hod` step.
   exit window, admins can revoke if ever needed.
 - **Return without a recorded exit** → `staff_rejected` (manual verification; log kept, no transition).
 - **Unknown tokens/codes** → `invalid_token` with NO log row (logs reference a pass id).
-- Double decisions are structurally impossible: after approval/rejection the application leaves
-  `under_review`, and the decide guard rejects anything other than `submitted`/`under_review`.
+- **Double decisions are serializable, not automatically impossible.** The decide guard rejects
+  anything other than `submitted`/`under_review`, so a *sequential* second call fails. Two
+  *concurrent* calls used to both read the same pre-decision state and both succeed (audited
+  2026-12-03: two `approve` rows, both returning `approved`). `0025_workflow_row_locks.sql`
+  closes the window by taking `SELECT … FOR UPDATE` on the application row before any state is
+  read; the second transaction now blocks, re-reads, and fails the guard. The same lock pattern
+  applies to `fn_gate_record` (a concurrent exit race previously produced two `valid` exit logs)
+  and `fn_provide_info`. Partial unique indexes on `gate_verification_logs` back the gate rule
+  with a hard constraint so even a future unlocked writer cannot duplicate a valid exit/return.
 
 
 ## 7. Migrations (applied)
@@ -214,11 +224,64 @@ Emergency/expedited: submit function emits only a `hod` step.
 | `0018_reject_cancels_chain.sql` | `fn_decide_application` rewritten: `reject` marks the active step `rejected` and cancels every later `pending` step (`decided_by`/`decided_at` stay NULL); backfills already-rejected applications that still carried pending steps (KI-019) | ✅ applied — T-18 |
 | `0019_admin_user_security.sql` | `profiles.is_active` DEFAULT true; `fn_admin_set_user_active(p_user_id, p_active)` (last-active-admin guard, audited); `fn_admin_revoke_sessions(p_user_id)` (deletes `auth.sessions` → cascades `auth.refresh_tokens`, audited); `fn_admin_list_users` dropped/recreated to return `is_active` (KI-015, KI-016) |
 | `0020_rule_for_reason.sql` | student-visible rule lookups (KI-013): `fn_rule_for_reason(p_reason)` and `fn_student_rules()` — SECURITY DEFINER, caller-scoped, department override → global, returning `requires_medical_document` + `pass_validity_hours` only (never `chain`) |
+| `0021_rate_limit_and_health.sql` | shared rate limiting (KI-009): `rate_limit_buckets` (RLS on, no client policies) + `fn_rate_limit_hit(p_bucket, p_limit, p_window_seconds)` (SECURITY DEFINER, fixed-window counter, returns whether the caller is now limited); `fn_health()` readiness probe for `/api/health` | ✅ applied — T-21 |
+| `0022_email_outbox.sql` | transactional email (KI-003): `email_outbox` (`pending`/`sent`/`failed`/`skipped`, `attempts`, `last_error`) mirrored from every notification insert by trigger; drained by the authenticated cron route through Resend. Never carries medical documents | ✅ applied — T-21 |
+| `0023_medical_document_retention.sql` | medical-document retention (KI-008): `fn_purge_expired_medical_documents(p_retention_days, p_dry_run)` returns expired `(document_id, storage_path)` pairs ordered oldest-first, writes one audit row per document on a real run, and never touches non-terminal applications. **Superseded by `0027`** (same name, third argument added) | ✅ applied — T-21 |
+| `0024_integrity_constraints.sql` | State-consistency + config validation audit fixes: `approval_steps_decision_state_check` (a `pending`/`info_requested` step carries no `decided_by`/`decided_at`; a decided step requires both), `gate_pass_applications_decided_state_check` (same rule for the application's `status`/`decided_at`), `approval_rules_chain_roles_check` (`chain` must be a non-empty jsonb array of distinct `faculty`/`hod` values — rejects `["admin"]`, `["hod","hod"]`, `[1,2]`), partial unique indexes `gate_verification_logs_one_valid_exit_idx` / `gate_verification_logs_one_valid_return_idx`; `fn_provide_info` rewritten to clear `decided_by`/`decided_at` when it reopens a step (the new CHECK requires it) and a one-shot repair of stale `pending` steps that still carried a decision | ✅ applied — T-21 audit |
+| `0025_workflow_row_locks.sql` | Concurrency audit fix: `fn_decide_application` and `fn_gate_record` recreated with `SELECT … FOR UPDATE` on the application/pass row before reading workflow state, so concurrent decisions and concurrent gate scans serialize instead of double-applying; grants and behaviour unchanged. (`fn_provide_info`'s lock and clean-reopen live in `0024`, which is where its body already had to change.) | ✅ applied — T-21 audit |
+| `0026_rate_limit_service_only.sql` | Closes the `0021` authorization hole: `fn_rate_limit_hit` is revoked from `public`/`anon`/`authenticated` and granted to `service_role` only. The policy (`limit`, `window`) is caller-supplied, so a client could otherwise reset its own window (`p_window_seconds = 1`) or burn another account's bucket. `lib/rate-limit.ts` is the only caller and now uses the admin client | ✅ applied — backend audit |
+| `0027_retention_purge_explicit_ids.sql` | Removes the preview→purge race in `0023`: `fn_purge_expired_medical_documents(p_retention_days, p_dry_run, p_document_ids uuid[])` falls back to "all expired" when the ids array is NULL, but when given ids it is *narrowed* by the same retention predicate. The caller deletes exactly the Storage objects it previewed, so a document crossing the expiry boundary between preview and purge can no longer leave an orphaned file (PHI past policy) | ✅ applied — backend audit |
+| `0028_rate_limit_prune_service_only.sql` | `fn_rate_limit_prune` was executable by `anon`/`authenticated`: `0021` revoked only the implicit `PUBLIC` grant, which does not remove Supabase's *direct* default grants on new functions. Waiting 60 s then pruning one's own bucket reset the counter — a rate-limit bypass. Revoked from `public`/`anon`, kept on `service_role` (the cron route is the only caller); also revokes the default anon grant on `fn_purge_expired_medical_documents` (its internal `is_admin()` check already blocked anon) | ✅ applied — backend audit |
 | `supabase/seed.sql` | **synthetic** demo data only (§8) — identities incl. GoTrue-required `auth.users` shape (zero-uuid `instance_id`, provider `raw_app_meta_data`, empty token strings) + `auth.identities` rows; fixed UUIDs; every insert idempotent (`on conflict`/`where not exists`) | ✅ T-05 |
 
 Run: `supabase db reset` (local; migrations apply on `start`/`reset`) / applied to the cloud project
-by CLI push with user-provided credentials (KI-002, go-live). Every migration must be reversible in
-effect or paired with a documented `down` note.
+by CLI push with user-provided credentials (KI-002, go-live).
+
+### 7.1 Verification and rollback
+
+**Clean-database replay is verified.** The full chain was replayed into an empty database
+(`2026-12-03`, audit) with `npx supabase db push --db-url … --include-all --yes`: every migration
+then in the repo applied in order with zero failures, `supabase_migrations.schema_migrations`
+recorded one row per file, and `supabase/seed.sql` then loaded cleanly (6 profiles, 3 applications).
+Re-running the integrity/RLS/privilege probes against that rebuilt database gave the same results as
+the incrementally-migrated one, so the migrations are order-independent of local drift.
+
+**Migrations `0027`–`0028` were applied incrementally, not to a clean database.** `0026` was part of
+the 26/26 clean replay recorded above; `0027`/`0028` were applied with `psql -f` against the working
+local database and recorded in `supabase_migrations.schema_migrations` (28 rows), then verified by
+privilege/behaviour probes (see `QA_REPORT.md` §26). Both are `create or replace function` /
+`revoke` / `grant` statements with no data rewrite, so a full `db reset` is expected to reproduce
+them; that replay has **not** been re-run since they were added, and is part of the go-live
+checklist (`docs/GO_LIVE.md`).
+
+**The grants assumption matters.** `0001` creates tables inside the `public` schema already
+provisioned by Supabase. A hand-rolled "clean" replay that only does
+`drop schema public cascade; create schema public;` strips the baseline `USAGE`/default
+privileges Supabase grants to `anon`, `authenticated` and `service_role`, and every client probe
+then fails with `permission denied for schema public` — a reproduction artefact, not a migration
+defect. Replaying via `supabase db push` (or restoring the baseline grants first) avoids it.
+
+**There are no `down` migrations, and that is deliberate.** Supabase migrations are forward-only;
+`supabase db reset` rebuilds from scratch rather than reversing. The supported rollback path is
+therefore:
+
+1. **Forward fix first.** A bad migration is corrected by a *new* numbered migration. Committed
+   files are immutable — never edit or renumber one that has been applied anywhere.
+2. **Point-in-time recovery for data loss.** Cloud projects restore to a timestamp through the
+   Supabase dashboard (plan-dependent retention). Local recovery is `supabase db reset` + seed:
+   the local stack holds no data worth preserving.
+3. **Destructive statements need a documented reverse.** A `DROP COLUMN`/`DROP TABLE`/narrowing
+   `CHECK` must name, in the migration header, the forward migration that would restore the shape
+   and whether the dropped data is recoverable.
+
+None of the audit fixes (`0024`–`0028`) are data-destructive: they add constraints (after a
+one-shot repair of rows that violated them), add indexes, change function grants, and replace
+function bodies that can be replaced again. To undo `0024`/`0025` in an emergency, re-apply the
+previous function bodies from `0005`/`0018` and `DROP` the three `CHECK`s and two partial indexes —
+all listed in the migration files. `0026`/`0028` are reverted by granting EXECUTE back to
+`anon`/`authenticated` (**do not** — that re-opens the bypass); `0027` by re-applying
+`0023`'s two-argument body (do **not** do that without also reverting `lib/documents/retention.ts`,
+which passes the third argument).
 
 ## 8. Seed data policy
 

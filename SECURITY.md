@@ -1,7 +1,8 @@
 # SECURITY — PratapPass
 
-Status: **implemented and verified locally** (T-02 → T-15). Cloud deployment, production secrets,
-and operational abuse controls are still pending (`KNOWN_ISSUES.md` KI-002, KI-009).
+Status: **implemented and verified locally** (T-02 → T-15, plus the backend audit). Cloud
+deployment and production secrets are still pending (`KNOWN_ISSUES.md` KI-002); abuse controls are
+implemented (rate limiting, §5.1) but have not been exercised under real traffic.
 
 ## 1. Identity & sessions
 
@@ -109,6 +110,38 @@ SECURITY DEFINER function — even a compromised client cannot pre-approve or sk
 | XSS via remarks/labels | React escaping (no `dangerouslySetInnerHTML`); Zod max-length caps |
 | Notification/log tampering | insert-only via functions/triggers; client has no INSERT policy |
 | Secret in VCS | `.gitignore` for `.env*` (placeholders only in `.env.example`) |
+| Credential stuffing / brute force | fixed-window rate limit per IP **and** per account on sign-in, password reset/forgot, sign-up, gate verify and gate record (§5.1) |
+| Email double-send / duplicate notices | outbox rows are claimed with an `attempts` compare-and-swap; only the winning worker calls the provider |
+
+### 5.1 Abuse controls (rate limiting)
+
+Implemented in `0021` and locked down by `0026`; the only caller is `lib/rate-limit.ts`.
+
+- **Shared counter, not process memory.** `rate_limit_buckets` lives in Postgres because Vercel
+  functions are stateless — an in-process counter would reset on every cold start/deploy and split
+  across instances.
+- **Service role only.** `fn_rate_limit_hit(p_bucket, p_limit, p_window_seconds)` is
+  `SECURITY DEFINER` but its EXECUTE is revoked from `public`/`anon`/`authenticated` and granted to
+  `service_role` only. The policy is caller-supplied, so client access would let a caller shrink its
+  own window (`p_window_seconds = 1`) or spend another account's bucket.
+- **Keying.** `<route>:<fingerprint>`; the fingerprint prefers `x-real-ip` and otherwise takes the
+  **last** `x-forwarded-for` hop (the one appended by the trusted proxy), so a client cannot rotate
+  its bucket by rotating a header. Sign-in and password flows also key by normalized email, so the
+  limit follows the target account across IPs.
+- **Placement.** Checks run before the expensive work: before `signInWithPassword`, before a reset
+  mail is sent, and before `fn_gate_verify` / `fn_gate_record` touch the database. Over-limit route
+  requests get `429`; over-limit server actions return the normal `{status:"error"}` envelope with
+  the same message. No workflow write happens in either case.
+- **Maintenance is privileged too.** `fn_rate_limit_prune` (the cron cleanup) is `service_role`-only
+  (`0028`). A client able to call it could wait out the 60-second minimum and delete its own bucket —
+  the same bypass as calling `fn_rate_limit_hit` with a one-second window. Revoking only the
+  implicit `PUBLIC` grant is not enough: Supabase's default privileges also grant new functions
+  **directly** to `anon`/`authenticated`, which is how the hole survived `0021`.
+- **Failure mode is deliberate.** If the database is unreachable the limiter logs and allows the
+  request (fail open): every protected flow already needs the database, so failing closed would only
+  convert a partial outage into a full lockout. Revisit for `/api/gate/verify` if real abuse appears.
+- **Not covered.** The public `/verify` page (no server mutation; the token is 256 bits) and static
+  assets. Bot protection at the edge (Vercel WAF / Supabase) remains a go-live task.
 
 ## 6. Privacy & data handling (Indian context)
 

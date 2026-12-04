@@ -234,6 +234,14 @@ get a reset-password action for recovery. No user deletion is exposed in T-12. D
 **Consequences** Credentials are shared out-of-band by the admin; a lost password is recovered by an
 admin reset rather than email. Departing staff keep their history until the deactivation task lands
 (KI-015).
+**Correction (2026-12-03 DB audit).** The context sentence above — "deleting an auth user cascades
+`gate_pass_applications` … and nulls `approval_actions.actor_id` / `audit_logs.actor_id`" — is no
+longer true and has not been true since `0014`. History is now protected twice: the append-only
+triggers in `0006` reject any UPDATE/DELETE the cascade would attempt, and `0014`
+(`ON DELETE RESTRICT` on `audit_logs.actor_id`) refuses the delete outright. The practical result
+is the opposite of the original worry: **an account with history cannot be deleted at all.** The
+decision stands (no deletion is exposed), but the reason is stronger than stated, and the admin
+"rollback" delete path therefore only works for accounts with no history (KI-021).
 
 ### D-021 — Audit-actor FK `RESTRICT`; password resets do not revoke sessions · **Active** · 2026-10-24
 **Context** T-12b's provisioning rollback deletes a just-created auth user when profile finalization

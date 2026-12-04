@@ -197,7 +197,7 @@ A deeper, plain-language walkthrough of every module and function is in
 | `app/api/` | QR image, document signed-URL redirect, gate verify/record JSON APIs |
 | `components/` | UI components: layout, auth, student, approver, admin, shadcn primitives |
 | `lib/` | Supabase clients, Zod schemas, document sniffing, gate helpers, formatting |
-| `supabase/migrations/` | 20 versioned SQL migrations (schema, RLS, workflow functions, admin RPCs) |
+| `supabase/migrations/` | 28 versioned SQL migrations (schema, RLS, workflow functions, admin RPCs, T-21 ops hardening) |
 | `supabase/seed.sql` | Synthetic demo identities and sample applications |
 | `tests/` | Vitest suites + transactional SQL fixtures |
 | `scripts/test.sh` | Local CI-equivalent gate: typecheck + lint + tests |
