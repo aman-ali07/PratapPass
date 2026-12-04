@@ -36,8 +36,9 @@ requests with secure medical document handling.
 - Digital gate-pass application (reasons: **medical, emergency, personal, other**)
 - **Eligibility**: gate passes for day-scholar students and teaching staff (faculty/HOD); hosteller
   students are refused because their hostel warden owns outing approval. Residency is declared at
-  student signup and can be corrected by an administrator; the rule is enforced server-side and in
-  `fn_submit_application`.
+  student signup and can be corrected by an administrator; the rule is enforced server-side in
+  `fn_submit_application`, re-checked at pass issuance and at the gate, and an admin correction that
+  makes a student ineligible revokes unused passes and closes in-flight applications (0033).
 - Conditional medical document upload (PDF/JPG/PNG) with type/size/ownership validation
 - Configurable approval chain (default: Faculty → HOD) with **expedited routing for emergencies**
 - Status lifecycle: `Submitted → Under Review → Additional Information Required → Approved / Rejected → Completed`

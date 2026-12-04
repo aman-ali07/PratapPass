@@ -34,7 +34,15 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
   **not client-writable** (the 0002 column grants cover only `full_name`/`phone`); an administrator
   corrects it through `fn_admin_update_user`. The rule is enforced inside `fn_submit_application`
   (fail-closed on a hosteller or a student whose residency is not on file), so hiding the form or
-  a forged request cannot bypass it. Faculty/HOD own their applications exactly like students under
+  a forged request cannot bypass it. **`0033` makes the boundary continuous** — one classifier
+  (`private.eligibility_of` / `private.applicant_eligibility`) is shared by submission, issuance
+  and the gate; an admin correction that makes a student ineligible **revokes unused passes and
+  closes in-flight applications** immediately (audited, student notified), `fn_issue_pass` refuses
+  to mint a pass for an ineligible applicant (the approval rolls back), and the gate refuses an
+  `exit` for an ineligible holder, revoking the pass on the spot. A pass with a recorded valid
+  exit stays live so the return can complete; it still cannot open a second exit. The declared
+  value is not verified against an institutional roster — that is the remaining, owner-supplied
+  gap (KI-030). Faculty/HOD own their applications exactly like students under
   the renamed `*_select_applicant_own` policies; they still go through the configured approval
   chain (HOD self-approval is accepted, as for any HOD-assigned step).
 - **Approval rules (T-12c).** `approval_rules` is admin-readable and client-unwritable; every change

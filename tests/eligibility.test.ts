@@ -18,3 +18,19 @@ describe("gate-pass eligibility (0032)", () => {
     expect(psql("select count(*) from public.gate_pass_applications")).toBe(before);
   });
 });
+
+const REVALIDATION_FIXTURE = fileURLToPath(
+  new URL("./fixtures/eligibility_revalidation.sql", import.meta.url),
+);
+
+describe("gate-pass eligibility re-validation (0033)", () => {
+  beforeAll(() => {
+    assertSeedData();
+  });
+
+  it("revokes unused passes and closes in-flight applications when residency changes", () => {
+    const before = psql("select count(*) from public.gate_pass_applications");
+    expect(() => psqlFile(REVALIDATION_FIXTURE)).not.toThrow();
+    expect(psql("select count(*) from public.gate_pass_applications")).toBe(before);
+  });
+});
