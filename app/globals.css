@@ -233,10 +233,24 @@
   background-image: linear-gradient(to top, rgba(0, 22, 56, 0.92), rgba(0, 51, 102, 0.65));
 }
 
-/* Gate-pass printing (PRD pass view): app chrome and interactive actions never
-   reach paper — only the pass card does, so a phone owner can print at a
-   browser and the printout stays scannable. */
+/* Gate-pass printing (PRD pass view, KI-004): app chrome and interactive
+   actions never reach paper — only the dedicated A4 sheet does, so a student
+   can print at a browser and the printout stays scannable and signable. */
+.print-only {
+  display: none;
+}
+
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 16mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+  }
+
   header,
   footer,
   .no-print {
@@ -246,5 +260,96 @@
   main {
     padding: 0 !important;
     max-width: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .pass-sheet {
+    break-inside: avoid;
+    color: #000;
+    font-size: 11pt;
+  }
+
+  .pass-sheet__head {
+    border-bottom: 1.5pt solid #000;
+    padding-bottom: 4mm;
+    text-align: center;
+  }
+
+  .pass-sheet__institution {
+    font-size: 10pt;
+    letter-spacing: 0.06em;
+    margin: 0 0 2mm;
+    text-transform: uppercase;
+  }
+
+  .pass-sheet__title {
+    font-size: 16pt;
+    font-weight: 700;
+    margin: 0;
+  }
+
+  .pass-sheet__body {
+    display: flex;
+    gap: 6mm;
+    margin-top: 6mm;
+  }
+
+  .pass-sheet__fields {
+    display: grid;
+    flex: 1;
+    gap: 3mm 6mm;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+  }
+
+  .pass-sheet__fields dt {
+    font-size: 8pt;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .pass-sheet__fields dd {
+    font-size: 11pt;
+    font-weight: 600;
+    margin: 0;
+  }
+
+  .pass-sheet__qr {
+    margin: 0;
+    text-align: center;
+  }
+
+  .pass-sheet__qr img {
+    display: block;
+    height: 40mm;
+    width: 40mm;
+  }
+
+  .pass-sheet__qr figcaption {
+    font-size: 8pt;
+    margin-top: 1.5mm;
+  }
+
+  .pass-sheet__signatures {
+    display: flex;
+    gap: 16mm;
+    justify-content: space-between;
+    margin-top: 14mm;
+  }
+
+  .pass-sheet__signatures p {
+    border-top: 0.5pt solid #000;
+    flex: 1;
+    font-size: 9pt;
+    padding-top: 1.5mm;
+    text-align: center;
+  }
+
+  .pass-sheet__note {
+    font-size: 8.5pt;
+    margin-top: 8mm;
   }
 }

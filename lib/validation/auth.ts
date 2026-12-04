@@ -46,5 +46,22 @@ export const signUpSchema = z.object({
   password: passwordSchema,
 });
 
+export const passwordResetRequestSchema = z.object({
+  email: emailSchema,
+});
+
+/** Confirm-password is a form-level guard; only `password` reaches Supabase. */
+export const passwordUpdateSchema = z
+  .object({
+    password: passwordSchema,
+    confirmPassword: z.string().min(1, { error: "Repeat the new password." }),
+  })
+  .refine((value) => value.password === value.confirmPassword, {
+    path: ["confirmPassword"],
+    error: "Passwords do not match.",
+  });
+
 export type SignInInput = z.infer<typeof signInSchema>;
 export type SignUpInput = z.infer<typeof signUpSchema>;
+export type PasswordResetRequestInput = z.infer<typeof passwordResetRequestSchema>;
+export type PasswordUpdateInput = z.infer<typeof passwordUpdateSchema>;

@@ -119,14 +119,14 @@ export default async function StudentPassDetailPage({
             My passes
           </Link>
         </p>
-        <div className="mt-2 flex flex-wrap items-center gap-3">
+        <div className="mt-2 flex flex-wrap items-center gap-3 print:hidden">
           <h1 className="text-2xl font-semibold">
             {pass.pass_code ?? "Gate pass"}
           </h1>
           <StatusBadge status={pass.application.status} />
         </div>
 
-        <div className="mt-6 grid gap-4 lg:grid-cols-2">
+        <div className="mt-6 grid gap-4 lg:grid-cols-2 print:hidden">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Your pass</CardTitle>
@@ -197,6 +197,79 @@ export default async function StudentPassDetailPage({
             </CardContent>
           </Card>
         </div>
+
+        {/* KI-004: a dedicated A4 sheet replaces screenshot-style printing. The
+            on-screen cards carry actions and navigation that must not reach
+            paper, while this sheet keeps the institutional header, the fields
+            gate security checks and signature lines. */}
+        <section className="pass-sheet print-only" aria-hidden="true">
+          <header className="pass-sheet__head">
+            <p className="pass-sheet__institution">
+              Maharana Pratap Group of Institutions, Kanpur
+            </p>
+            <h2 className="pass-sheet__title">Student Gate Pass</h2>
+          </header>
+
+          <div className="pass-sheet__body">
+            <dl className="pass-sheet__fields">
+              <div>
+                <dt>Pass code</dt>
+                <dd>{pass.pass_code ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>Holder</dt>
+                <dd>{profile.full_name}</dd>
+              </div>
+              <div>
+                <dt>Roll number</dt>
+                <dd>{profile.roll_number ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>Department</dt>
+                <dd>{pass.application.department?.code ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>Purpose</dt>
+                <dd>{REASON_LABELS[pass.application.reason]}</dd>
+              </div>
+              <div>
+                <dt>Departure</dt>
+                <dd>{formatInstant(pass.application.departure_at)}</dd>
+              </div>
+              <div>
+                <dt>Expected return</dt>
+                <dd>{formatInstant(pass.application.expected_return_at)}</dd>
+              </div>
+              <div>
+                <dt>Valid until</dt>
+                <dd>{formatInstant(pass.expires_at)}</dd>
+              </div>
+            </dl>
+
+            <figure className="pass-sheet__qr">
+              {/* eslint-disable-next-line @next/next/no-img-element -- the QR is
+                  a credential served no-store by an authz'ed route */}
+              <img
+                src={`/api/passes/${pass.id}/qr`}
+                alt={`Gate pass QR ${pass.pass_code ?? ""}`}
+                width={200}
+                height={200}
+              />
+              <figcaption>Scan at the gate</figcaption>
+            </figure>
+          </div>
+
+          <div className="pass-sheet__signatures">
+            <p>Student signature</p>
+            <p>Gate security signature</p>
+          </div>
+
+          <p className="pass-sheet__note">
+            This pass is valid for the departure window above and may be
+            revoked at any time. It contains no medical information. Anyone
+            holding the QR can leave under the holder&apos;s name.
+          </p>
+        </section>
       </main>
 
       <AppFooter />

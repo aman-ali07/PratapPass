@@ -1,13 +1,29 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 
 import { type AuthActionState } from "@/lib/auth/form-state";
 import { landingPathForRole } from "@/lib/auth/landing";
 import { sanitizeRedirectPath } from "@/lib/auth/redirect";
+import {
+  RATE_LIMITED_MESSAGE,
+  RATE_LIMITS,
+  callerFingerprint,
+  digest,
+  isRateLimited,
+} from "@/lib/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { env } from "@/lib/env";
 import { fieldErrorsFrom } from "@/lib/validation/field-errors";
-import { type SignInInput, type SignUpInput, signInSchema, signUpSchema } from "@/lib/validation/auth";
+import {
+  type SignInInput,
+  type SignUpInput,
+  passwordResetRequestSchema,
+  passwordUpdateSchema,
+  signInSchema,
+  signUpSchema,
+} from "@/lib/validation/auth";
 
 /**
  * Known provider messages map to actionable copy; anything else must never
@@ -56,6 +72,15 @@ export async function signUpStudent(
   const input = parsed.data satisfies SignUpInput;
 
   const supabase = await createSupabaseServerClient();
+  const fingerprint = callerFingerprint(await headers());
+
+  if (await isRateLimited(`auth:signup:${fingerprint}`, RATE_LIMITS.signUp)) {
+    return {
+      status: "error",
+      message: RATE_LIMITED_MESSAGE,
+      fieldErrors: {},
+    };
+  }
 
   // Roll numbers are unique across profiles; anon users cannot read profiles,
   // so the boundary check lives in this SECURITY DEFINER RPC (SECURITY.md §5).
@@ -125,6 +150,25 @@ export async function signIn(
   const input = parsed.data satisfies SignInInput;
 
   const supabase = await createSupabaseServerClient();
+  const fingerprint = callerFingerprint(await headers());
+
+  // Two buckets: the account is the useful unit for credential stuffing, the
+  // IP catches a single host spraying many accounts. The IP ceiling is high
+  // because a campus NAT puts every student behind one address (KI-009).
+  if (
+    (await isRateLimited(
+      `auth:signin:acct:${digest(input.email)}`,
+      RATE_LIMITS.signInAccount,
+    )) ||
+    (await isRateLimited(`auth:signin:ip:${fingerprint}`, RATE_LIMITS.signInIp))
+  ) {
+    return {
+      status: "error",
+      message: RATE_LIMITED_MESSAGE,
+      fieldErrors: {},
+    };
+  }
+
   const { data, error } = await supabase.auth.signInWithPassword(input);
 
   if (error) {
@@ -151,4 +195,125 @@ export async function signIn(
   redirect(
     sanitizeRedirectPath(String(formData.get("next") ?? "")) ?? landingPathForRole(role),
   );
+}
+
+/**
+ * Start a password reset. The response is the same whether or not the address
+ * exists, so this cannot be used to enumerate accounts. The link points at the
+ * callback route, which exchanges the recovery token for a session; the email
+ * template must use `{{ .TokenHash }}` (docs/GO_LIVE.md) so the link also works
+ * when opened on a different device than the one that requested it.
+ */
+export async function requestPasswordReset(
+  _prevState: AuthActionState,
+  formData: FormData,
+): Promise<AuthActionState> {
+  const parsed = passwordResetRequestSchema.safeParse({
+    email: String(formData.get("email") ?? ""),
+  });
+
+  if (!parsed.success) {
+    return {
+      status: "error",
+      message: "Please fix the highlighted fields.",
+      fieldErrors: fieldErrorsFrom(parsed.error),
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const fingerprint = callerFingerprint(await headers());
+
+  if (
+    (await isRateLimited(
+      `auth:reset:acct:${digest(parsed.data.email)}`,
+      RATE_LIMITS.passwordReset,
+    )) ||
+    (await isRateLimited(`auth:reset:ip:${fingerprint}`, RATE_LIMITS.passwordReset))
+  ) {
+    return { status: "error", message: RATE_LIMITED_MESSAGE, fieldErrors: {} };
+  }
+
+  const redirectTo = `${env.NEXT_PUBLIC_SITE_URL}/auth/callback?next=${encodeURIComponent(
+    "/reset-password",
+  )}`;
+
+  const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
+    redirectTo,
+  });
+
+  // Provider errors stay server-side: surfacing them would reveal whether the
+  // address exists and leak GoTrue internals.
+  if (error) {
+    console.error("password reset request failed:", error.message);
+  }
+
+  return {
+    status: "email-sent",
+    message:
+      "If an account exists for that address, a reset link is on its way. Check your inbox and spam folder.",
+    fieldErrors: {},
+  };
+}
+
+/**
+ * Complete a reset. Reaching this action requires the recovery session created
+ * by /auth/callback; an expired or already-used link has no session, so the
+ * form reports it instead of calling Supabase. Other sessions are revoked after
+ * a successful change (a stolen session must not survive the reset).
+ */
+export async function updatePassword(
+  _prevState: AuthActionState,
+  formData: FormData,
+): Promise<AuthActionState> {
+  const parsed = passwordUpdateSchema.safeParse({
+    password: String(formData.get("password") ?? ""),
+    confirmPassword: String(formData.get("confirmPassword") ?? ""),
+  });
+
+  if (!parsed.success) {
+    return {
+      status: "error",
+      message: "Please fix the highlighted fields.",
+      fieldErrors: fieldErrorsFrom(parsed.error),
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      status: "error",
+      message: "This reset link has expired or was already used — request a new one.",
+      fieldErrors: {},
+    };
+  }
+
+  const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
+  if (error) {
+    console.error("password update failed:", error.message);
+    return {
+      status: "error",
+      message: friendlyAuthError(
+        error.message,
+        "The password could not be updated — request a new link and try again.",
+      ),
+      fieldErrors: {},
+    };
+  }
+
+  const { error: revokeError } = await supabase.auth.signOut({ scope: "others" });
+  if (revokeError) {
+    console.error("other-session revocation failed:", revokeError.message);
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  redirect(landingPathForRole(profile?.role));
 }
