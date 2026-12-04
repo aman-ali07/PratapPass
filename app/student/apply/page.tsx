@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
+import { canRequestGatePass, isApplicantRole } from "@/lib/auth/applicant";
 import { landingPathForRole } from "@/lib/auth/landing";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ApplicationForm } from "@/components/student/application-form";
@@ -28,16 +29,17 @@ export default async function ApplyPage() {
     redirect("/login?next=%2Fstudent%2Fapply");
   }
 
-  // Student-only surface: a staff member opening this route directly should
-  // land on their own dashboard instead of an operable application form.
+  // Applicant surface: admin/security opening this route directly should land
+  // on their own dashboard instead of an operable application form.
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, residency")
     .eq("id", user.id)
     .maybeSingle();
-  if (profile?.role !== "student") {
+  if (!isApplicantRole(profile?.role)) {
     redirect(landingPathForRole(profile?.role));
   }
+  const eligible = canRequestGatePass(profile.role, profile.residency);
 
   // KI-013: document requirements are admin-configured per reason. Students
   // cannot read `approval_rules` under RLS, so the definer helper exposes only
@@ -76,7 +78,16 @@ export default async function ApplyPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {rulesError ? (
+            {!eligible ? (
+              <div role="status" className="grid gap-2 text-sm">
+                <p className="font-medium">Gate passes are not available for your account.</p>
+                <p className="text-muted-foreground">
+                  {profile.role === "student" && profile.residency === "hosteller"
+                    ? "Hosteller students arrange outings with their hostel warden instead of requesting a college gate pass."
+                    : "Your residency is not on file. Contact the administration office to have it recorded, then try again."}
+                </p>
+              </div>
+            ) : rulesError ? (
               <p
                 role="alert"
                 className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"

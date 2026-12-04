@@ -1,6 +1,6 @@
 # SECURITY — PratapPass
 
-Status: **implemented and verified locally** (T-02 → T-15, plus the backend audit). Cloud
+Status: **implemented and verified locally** (T-02 → T-22, plus the backend audit). Cloud
 deployment and production secrets are still pending (`KNOWN_ISSUES.md` KI-002); abuse controls are
 implemented (rate limiting, §5.1) but have not been exercised under real traffic.
 
@@ -29,6 +29,14 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
   refuse self-demotion, demoting the final admin, approvers with pending steps, and students with
   in-flight applications. There is **no user deletion** (D-020, KI-015): approval/audit history
   references the account, and the `audit_logs.actor_id` FK is `ON DELETE RESTRICT` (0014).
+- **Gate-pass eligibility (T-22).** A pass may be issued only to **day-scholar students** and
+  **teaching staff** (faculty/HOD). `profiles.residency` is chosen by the student at signup and is
+  **not client-writable** (the 0002 column grants cover only `full_name`/`phone`); an administrator
+  corrects it through `fn_admin_update_user`. The rule is enforced inside `fn_submit_application`
+  (fail-closed on a hosteller or a student whose residency is not on file), so hiding the form or
+  a forged request cannot bypass it. Faculty/HOD own their applications exactly like students under
+  the renamed `*_select_applicant_own` policies; they still go through the configured approval
+  chain (HOD self-approval is accepted, as for any HOD-assigned step).
 - **Approval rules (T-12c).** `approval_rules` is admin-readable and client-unwritable; every change
   goes through `fn_admin_*_rule`, which re-checks `is_admin()` and re-validates the chain shape
   server-side (1–2 distinct roles from `{faculty,hod}`). Emergency is pinned to a single HOD step by
@@ -56,8 +64,9 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
 
 | Actor | Sees / may act on |
 |---|---|
-| Student | own applications/profile; own medical documents (via signed URL); own notifications |
-| Faculty / HOD | applications in their department (and assigned steps) — read, decide; documents of those applications (via signed URL) |
+| Student (day scholar) | own applications/profile; own medical documents (via signed URL); own notifications |
+| Student (hosteller) | same self-scope reads, but **cannot submit** (refused by `fn_submit_application`) |
+| Faculty / HOD | applications in their department (and assigned steps) — read, decide; documents of those applications (via signed URL); **plus their own applications/passes as an applicant** (0032) |
 | Security | only verification results computed by `fn_gate_record` from a presented token; **no browsing of passes or documents** |
 | Admin | all read for administration; workflow writes still only via functions; department writes only via the T-12a functions; user/role writes only via the T-12b functions; rule writes only via the T-12c functions; analytics/audit reads only via the 0016 RPCs |
 | Everyone | no UPDATE/DELETE on `approval_actions`, `gate_verification_logs`, `audit_logs` (append-only) |

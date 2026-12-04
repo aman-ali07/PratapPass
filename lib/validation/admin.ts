@@ -51,12 +51,24 @@ const optionalDesignation = z
   .max(80, { error: "Designation must fit in 80 characters." })
   .transform((value) => (value === "" ? null : value));
 
+/**
+ * Students may be recorded as a day scholar or a hosteller (0032); anything
+ * else is the same "not recorded" state the database permits at rest. Staff
+ * never carry a residency and the transform below nulls it for them.
+ */
+const optionalResidency = z
+  .string()
+  .trim()
+  .transform((value) => (value === "" ? null : value))
+  .pipe(z.enum(["day_scholar", "hosteller"]).nullable());
+
 const userFieldsSchema = z.object({
   fullName: fullNameSchema,
   role: userRoleSchema,
   departmentId: optionalDepartmentId,
   rollNumber: optionalRollNumber,
   designation: optionalDesignation,
+  residency: optionalResidency,
 });
 
 type UserFields = z.infer<typeof userFieldsSchema>;
@@ -93,11 +105,14 @@ function checkRoleFields(data: UserFields, ctx: z.RefinementCtx): void {
   }
 }
 
-/** Staff never carry a roll number; students never carry a designation. */
-function roleAdjustedFields(data: UserFields): Pick<UserFields, "rollNumber" | "designation"> {
+/** Staff never carry a roll number or residency; students never a designation. */
+function roleAdjustedFields(
+  data: UserFields,
+): Pick<UserFields, "rollNumber" | "designation" | "residency"> {
   return {
     rollNumber: data.role === "student" ? data.rollNumber : null,
     designation: data.role === "student" ? null : data.designation,
+    residency: data.role === "student" ? data.residency : null,
   };
 }
 

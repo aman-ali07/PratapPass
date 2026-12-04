@@ -144,6 +144,7 @@ export async function createUserAction(
     departmentId: String(formData.get("departmentId") ?? ""),
     rollNumber: String(formData.get("rollNumber") ?? ""),
     designation: String(formData.get("designation") ?? ""),
+    residency: String(formData.get("residency") ?? ""),
   });
   if (!parsed.success) {
     return failure("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
@@ -192,6 +193,7 @@ export async function createUserAction(
     p_department_id: input.departmentId,
     p_roll_number: input.rollNumber,
     p_designation: input.designation,
+    p_residency: input.residency ?? undefined,
   });
 
   if (profileError) {
@@ -238,6 +240,7 @@ export async function updateUserAction(
     departmentId: String(formData.get("departmentId") ?? ""),
     rollNumber: String(formData.get("rollNumber") ?? ""),
     designation: String(formData.get("designation") ?? ""),
+    residency: String(formData.get("residency") ?? ""),
   });
   if (!parsed.success) {
     return failure("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
@@ -251,6 +254,7 @@ export async function updateUserAction(
     p_department_id: input.departmentId,
     p_roll_number: input.rollNumber,
     p_designation: input.designation,
+    p_residency: input.residency ?? undefined,
   });
   if (error) return mapUserDbError(error.message);
 

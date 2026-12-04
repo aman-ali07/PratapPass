@@ -16,7 +16,9 @@ import { applicationSchema, documentFileSchema } from "@/lib/validation/applicat
  */
 function friendlySubmitError(message: string): string {
   const known = new Set([
-    "Only students may submit applications",
+    "Only day-scholar students and teaching staff may submit applications",
+    "Hosteller students are not eligible for gate passes",
+    "Your residency is not on file — contact the administration before applying",
     "Departure time must be in the future",
     "Your profile is missing a department assignment — contact the administration",
     "A medical document is required for this request type",

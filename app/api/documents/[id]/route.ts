@@ -61,9 +61,10 @@ export async function GET(
     .maybeSingle();
 
   const role = profile?.role;
+  const isApplicant = role === "student" || role === "faculty" || role === "hod";
   const scopeOk =
     role === "admin" ||
-    (role === "student" && doc.application.student_id === user.id) ||
+    (isApplicant && doc.application.student_id === user.id) ||
     ((role === "faculty" || role === "hod") &&
       profile?.department_id === doc.application.department_id);
   if (!scopeOk) {

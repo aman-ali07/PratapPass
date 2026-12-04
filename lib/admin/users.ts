@@ -32,6 +32,8 @@ export type AdminUserRecord = {
   department_id: string | null;
   roll_number: string | null;
   designation: string | null;
+  /** Students only (0032); null means not recorded, which blocks pass requests. */
+  residency: "day_scholar" | "hosteller" | null;
   /** Deactivated accounts keep their history but cannot sign in (KI-015). */
   is_active: boolean;
 };

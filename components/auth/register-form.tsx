@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 const FIELD_LABELS = {
   fullName: "Full name",
   rollNumber: "Roll number",
+  residency: "Residency",
   email: "Email",
   password: "Password",
 } as const;
@@ -80,6 +81,32 @@ export function RegisterForm() {
         </p>
         {fieldError("rollNumber") && (
           <p className="text-xs text-destructive">{fieldError("rollNumber")}</p>
+        )}
+      </div>
+
+      <div className="grid gap-1.5">
+        <Label htmlFor="residency">{FIELD_LABELS.residency}</Label>
+        <select
+          id="residency"
+          name="residency"
+          required
+          defaultValue=""
+          aria-describedby="residency-hint"
+          aria-invalid={Boolean(fieldError("residency"))}
+          className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+        >
+          <option value="" disabled>
+            Select your residency
+          </option>
+          <option value="day_scholar">Day scholar — I live off campus</option>
+          <option value="hosteller">Hosteller — I live in the hostel</option>
+        </select>
+        <p id="residency-hint" className="text-xs text-muted-foreground">
+          Only day scholars can request a gate pass; hostellers arrange outings with their
+          warden.
+        </p>
+        {fieldError("residency") && (
+          <p className="text-xs text-destructive">{fieldError("residency")}</p>
         )}
       </div>
 

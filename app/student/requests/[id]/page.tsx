@@ -20,6 +20,7 @@ import {
   StatusBadge,
   StepBadge,
 } from "@/components/student/status-badge";
+import { isApplicantRole } from "@/lib/auth/applicant";
 import { landingPathForRole } from "@/lib/auth/landing";
 import { formatBytes, formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -60,7 +61,7 @@ export default async function ApplicationDetailPage({
     .select("role")
     .eq("id", user.id)
     .maybeSingle();
-  if (profile?.role !== "student") {
+  if (!isApplicantRole(profile?.role)) {
     redirect(landingPathForRole(profile?.role));
   }
 

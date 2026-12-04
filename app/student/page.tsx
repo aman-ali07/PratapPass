@@ -16,6 +16,7 @@ import { DashboardPoll } from "@/components/student/dashboard-poll";
 import { REASON_LABELS, StatusBadge } from "@/components/student/status-badge";
 import { formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { canRequestGatePass, isApplicantRole } from "@/lib/auth/applicant";
 import { landingPathForRole } from "@/lib/auth/landing";
 import { markNotificationsReadAction, signOutAction } from "./actions";
 
@@ -39,7 +40,7 @@ export default async function StudentDashboard({
 
   const { data: profile, error } = await supabase
     .from("profiles")
-    .select("full_name, roll_number, role, department:departments(id, name)")
+    .select("full_name, roll_number, role, residency, department:departments(id, name)")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -48,9 +49,9 @@ export default async function StudentDashboard({
     console.error("student profile fetch failed:", error.message, error.code);
   }
 
-  // Student-only surface (KI-017): staff arriving here by URL go to their own
-  // portal instead of an empty student dashboard.
-  if (profile?.role && profile.role !== "student") {
+  // Applicant surface (KI-017, 0032): students plus faculty/HOD who request
+  // their own passes. Admin/security arriving here by URL go to their portal.
+  if (profile?.role && !isApplicantRole(profile.role)) {
     redirect(landingPathForRole(profile.role));
   }
 
@@ -202,13 +203,25 @@ export default async function StudentDashboard({
                 No applications yet — submit your first one whenever you need to leave campus.
               </p>
             )}
+            {profile?.role === "student" && profile.residency === "hosteller" && (
+              <p className="mt-4 text-sm text-muted-foreground">
+                Hosteller students cannot request gate passes — arrange outings with your
+                hostel warden.
+              </p>
+            )}
+            {profile?.role === "student" && profile.residency === null && (
+              <p className="mt-4 text-sm text-muted-foreground">
+                Your residency is not on file, so gate-pass requests are unavailable. Contact
+                the administration office.
+              </p>
+            )}
             <div className="mt-4 flex flex-wrap gap-2">
-              {profile?.role === "student" && (
+              {canRequestGatePass(profile?.role, profile?.residency) && (
                 <Button render={<Link href="/student/apply" />} size="sm">
                   New application
                 </Button>
               )}
-              {profile?.role === "student" && (
+              {isApplicantRole(profile?.role) && (
                 <Button render={<Link href="/student/passes" />} variant="secondary" size="sm">
                   My passes
                 </Button>

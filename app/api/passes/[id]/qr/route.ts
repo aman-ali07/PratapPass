@@ -73,9 +73,9 @@ export async function GET(
     .eq("id", user.id)
     .maybeSingle();
 
-  const scopeOk =
-    profile?.role === "admin" ||
-    (profile?.role === "student" && pass.application.student_id === user.id);
+  const role = profile?.role;
+  const isApplicant = role === "student" || role === "faculty" || role === "hod";
+  const scopeOk = role === "admin" || (isApplicant && pass.application.student_id === user.id);
   if (!scopeOk) {
     // Same response as an unknown id — permission answers leak existence.
     return jsonError(404, "not_found", "Pass not found");

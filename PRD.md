@@ -24,8 +24,9 @@ requests with secure medical document handling.
 
 | User | Context |
 |---|---|
-| Student | Registered by roll number; applies for gate passes |
-| Faculty / Department approver | Reviews and decides department requests |
+| Student (day scholar) | Registered by roll number; declares residency at signup; applies for gate passes |
+| Student (hosteller) | Registered the same way, but **not** eligible for a college gate pass (hostel outings are the warden's authority) |
+| Faculty / Department approver | Reviews and decides department requests; may also apply for their own gate pass |
 | HOD / Administrator (admin) | Oversees system; manages people, departments, rules; analytics; also acts as final approval step in the chain |
 | Security / Gate staff | Verifies approved passes at campus exit/entry |
 
@@ -33,6 +34,10 @@ requests with secure medical document handling.
 
 ### In scope
 - Digital gate-pass application (reasons: **medical, emergency, personal, other**)
+- **Eligibility**: gate passes for day-scholar students and teaching staff (faculty/HOD); hosteller
+  students are refused because their hostel warden owns outing approval. Residency is declared at
+  student signup and can be corrected by an administrator; the rule is enforced server-side and in
+  `fn_submit_application`.
 - Conditional medical document upload (PDF/JPG/PNG) with type/size/ownership validation
 - Configurable approval chain (default: Faculty → HOD) with **expedited routing for emergencies**
 - Status lifecycle: `Submitted → Under Review → Additional Information Required → Approved / Rejected → Completed`
@@ -55,9 +60,9 @@ requests with secure medical document handling.
 
 ### Student
 - **ST-1** — As a student, I can register with my **roll number + email + password** so that my applications are tied to my institutional identity.
-  *AC:* roll number required and unique; department resolved via roll-prefix map or left "Unassigned"; staff roles cannot be self-granted.
+  *AC:* roll number required and unique; **residency (day scholar / hosteller) required at signup and editable by an admin**; department resolved via roll-prefix map or left "Unassigned"; staff roles cannot be self-granted.
 - **ST-2** — As a student, I can submit an application with reason, departure date/time, expected return time, and explanation.
-  *AC:* forms validated server-side; medical uploads shown/conditioned on the reason or document requirement rule; submission lands in the approver queue and notifies them.
+  *AC:* **only day scholars may submit — a hosteller, or a student whose residency is not on file, is refused with actionable copy**; forms validated server-side; medical uploads shown/conditioned on the reason or document requirement rule; submission lands in the approver queue and notifies them.
 - **ST-3** — As a student, I can upload prescriptions/reports (PDF, JPG, PNG) only to my own application.
   *AC:* allowed mime + ≤4 MB per file (server-mediated upload — D-016); files land in a private bucket; direct bucket access is impossible for students; access is via server-minted signed URLs and is audit-logged.
 - **ST-4** — As a student, I can see the live status and full approval timeline of my applications and read approver remarks.
@@ -68,6 +73,8 @@ requests with secure medical document handling.
   *AC:* application returns to `Under Review`; the request and resubmission are audited/visible.
 
 ### Faculty / Department approver
+- **FA-0** — As a faculty member or HOD, I can file my own gate-pass request for the same reasons through the same form and approval chain as students, and track/present it like any applicant.
+  *AC:* teaching staff are unconditionally eligible; their applications are owned by them (read scope, QR, provide-info) while department approvers still decide them.
 - **FA-1** — As an approver, I see pending requests **only within my authorized scope** (my department / assigned steps).
 - **FA-2** — As an approver, I review application details and document previews (authorized only), then **approve, reject, or request more information with remarks**.
   *AC:* decision respected chain order (cannot pre-approve an earlier step); remarks stored immutably in `approval_actions`; student notified.

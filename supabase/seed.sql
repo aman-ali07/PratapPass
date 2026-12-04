@@ -30,11 +30,11 @@ from (values
   ('00000000-0000-0000-0000-000000000001'::uuid,
    '00000000-0000-0000-0000-000000000000'::uuid, 'authenticated', 'authenticated',
    'aarav.demo@pratappass.test', crypt('DemoPassw0rd!', gen_salt('bf'))::text,
-   now(), now(), now(), '{"full_name":"Aarav Demo","roll_number":"24FAKE0001"}'::jsonb),
+   now(), now(), now(), '{"full_name":"Aarav Demo","roll_number":"24FAKE0001","residency":"day_scholar"}'::jsonb),
   ('00000000-0000-0000-0000-000000000002',
    '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
    'isha.demo@pratappass.test', crypt('DemoPassw0rd!', gen_salt('bf'))::text,
-   now(), now(), now(), '{"full_name":"Isha Test","roll_number":"24FAKE0002"}'::jsonb),
+   now(), now(), now(), '{"full_name":"Isha Test","roll_number":"24FAKE0002","residency":"day_scholar"}'::jsonb),
 -- staff (profiles upgraded below)
   ('00000000-0000-0000-0000-000000000003',
    '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
@@ -51,7 +51,11 @@ from (values
   ('00000000-0000-0000-0000-000000000006',
    '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
    'admin.demo@pratappass.test', crypt('DemoPassw0rd!', gen_salt('bf'))::text,
-   now(), now(), now(), '{"full_name":"Admin Demo"}'::jsonb)
+   now(), now(), now(), '{"full_name":"Admin Demo"}'::jsonb),
+  ('00000000-0000-0000-0000-000000000007',
+   '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+   'hosteller.demo@pratappass.test', crypt('DemoPassw0rd!', gen_salt('bf'))::text,
+   now(), now(), now(), '{"full_name":"Ravi Hosteller","roll_number":"24FAKE0003","residency":"hosteller"}'::jsonb)
 ) as v(id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_user_meta_data)
 where not exists (select 1 from auth.users u where u.email = v.email);
 
@@ -94,6 +98,8 @@ update public.profiles set department_id = '00000000-0000-0000-0000-000000000101
  where id = '00000000-0000-0000-0000-000000000001';
 update public.profiles set department_id = '00000000-0000-0000-0000-000000000102'
  where id = '00000000-0000-0000-0000-000000000002';
+update public.profiles set department_id = '00000000-0000-0000-0000-000000000101'
+ where id = '00000000-0000-0000-0000-000000000007';
 
 -- 5) Demo rules (global defaults + one department override showcasing lookup) -----
 insert into public.approval_rules (department_id, reason, chain, requires_medical_document, pass_validity_hours) values

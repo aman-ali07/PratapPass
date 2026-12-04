@@ -15,7 +15,7 @@ import { infoAnswerSchema } from "@/lib/validation/application";
  */
 function friendlyInfoError(message: string): string {
   const known = new Set([
-    "Only the owning student may provide information",
+    "Only the owning applicant may provide information",
     "This application is not awaiting additional information",
     "Answer must be 1–2000 characters",
     "No step is waiting for information — contact the administration",

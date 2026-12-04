@@ -51,10 +51,10 @@ profile self-service is limited to name and phone.
 |---|---|---|
 | `/` | Public | Landing page: MPGI hero, four-step flow, role and security overviews, sign-in and student-registration CTAs (no institutional notices/stats feed yet — D-001 target) |
 | `/login`, `/register` | Public | Auth screens (roll-number student signup; staff login) |
-| `/student` | student | Dashboard: my requests summary cards + live status (near-real-time: 15 s server-component re-read) |
-| `/student/apply` | student | Application form (conditional medical upload) |
-| `/student/requests`, `/student/requests/[id]` | student | History; detail + timeline + remarks + info-update flow |
-| `/student/passes`, `/student/passes/[id]` | student | Issued passes; QR card (no-store `/api/passes/[id]/qr`) + print stylesheet + SVG/PNG download — prints only the pass block |
+| `/student` | student, faculty, hod | Applicant dashboard: my requests summary cards + live status (near-real-time: 15 s server-component re-read); hosteller/unrecorded notices; staff reach it for their own applications |
+| `/student/apply` | student, faculty, hod | Application form (conditional medical upload); hostellers and students with no residency see an eligibility notice instead |
+| `/student/requests`, `/student/requests/[id]` | student, faculty, hod | History; detail + timeline + remarks + info-update flow |
+| `/student/passes`, `/student/passes/[id]` | student, faculty, hod | Issued passes; QR card (no-store `/api/passes/[id]/qr`) + print stylesheet + SVG/PNG download — prints only the pass block |
 | `/approver/requests` | faculty, hod | Decision queue for the actor's scope (reachable pending step only; assignment honored by RLS) |
 | `/approver/requests/[id]` | faculty, hod | Detail: application + documents preview (audited ≤5-min 307, `/api/documents/[id]`) + timeline + decision panel (rendered only when the reachable pending step matches the viewer; actions route through `fn_decide_application`) |
 | `/approver/history` | faculty, hod | The actor's OWN recorded decisions (append-only rows, actor-scoped) with processing time from submission |
@@ -62,7 +62,7 @@ profile self-service is limited to name and phone.
 | `/admin/departments` | admin | Department list + create (T-12a) |
 | `/admin/departments/[id]` | admin | Edit + guarded delete; refused while referenced (T-12a) |
 | `/admin/users` | admin | User list + create; server-side search, role filters, generated one-time password (T-12b) |
-| `/admin/users/[id]` | admin | Edit role/department/roll/designation + reset password; no delete surface (T-12b) |
+| `/admin/users/[id]` | admin | Edit role/department/roll/designation/residency + reset password; no delete surface (T-12b, T-22) |
 | `/admin/rules` | admin | Approval & document rule matrix — global defaults + per-department overrides, override create (T-12c) |
 | `/admin/rules/[id]` | admin | Edit chain/document/validity with the key read-only; delete card for overrides only (T-12c) |
 | `/admin/analytics` | admin | KPI overview, by-request-type and by-department breakdowns, overdue list (T-13) |

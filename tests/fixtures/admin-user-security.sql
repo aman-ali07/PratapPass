@@ -10,7 +10,11 @@ select set_config('test.student_cse', :'studentCse', true) as _ \gset
 select set_config('test.student_ece', :'studentEce', true) as _ \gset
 select set_config('test.dept_cse', :'deptCse', true) as _ \gset
 
--- Two stored sessions exist before any revocation runs.
+-- Two stored sessions exist before any revocation runs. Clear any sessions a
+-- previous manual sign-in left on the demo accounts so the count is exact.
+delete from auth.sessions
+ where user_id in (current_setting('test.student_cse')::uuid,
+                   current_setting('test.student_ece')::uuid);
 insert into auth.sessions (id, user_id)
 values (gen_random_uuid(), current_setting('test.student_cse')::uuid),
        (gen_random_uuid(), current_setting('test.student_ece')::uuid);
