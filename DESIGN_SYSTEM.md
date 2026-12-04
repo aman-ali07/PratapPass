@@ -86,6 +86,13 @@ mapping above is the contract.)
   primary navy; **never** small gold text on white.
 - Explicit labels or accessible names; icon-only buttons named; keyboard-operable focus rings
   (`--ring`), dialog focus trap + restore.
+- **Forms:** HTML constraints (`required`, `minLength`, `type="email"`) stay in the markup because
+  they describe the field to assistive technology, but client forms set `noValidate` — the Zod
+  schema in the matching server action is the single authority, and a second client-side rule set
+  would eventually disagree with it. Feedback is therefore always server-produced: each field error
+  renders with a stable `id` and `role="alert"`, and its input carries `aria-invalid` plus
+  `aria-describedby` pointing at that id (only while the error exists). Test validators against the
+  server action, not against native browser bubbles.
 - Motion ≤200ms opacity/transform only; `prefers-reduced-motion` respected; no decorative
   animation (project brief).
 

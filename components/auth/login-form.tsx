@@ -35,8 +35,13 @@ export function LoginForm({ next }: { next?: string | null }) {
           autoComplete="email"
           required
           aria-invalid={Boolean(fieldError("email"))}
+          aria-describedby={fieldError("email") ? "email-error" : undefined}
         />
-        {fieldError("email") && <p className="text-xs text-destructive">{fieldError("email")}</p>}
+        {fieldError("email") && (
+          <p id="email-error" role="alert" className="text-xs text-destructive">
+            {fieldError("email")}
+          </p>
+        )}
       </div>
 
       <div className="grid gap-1.5">
@@ -56,9 +61,12 @@ export function LoginForm({ next }: { next?: string | null }) {
           autoComplete="current-password"
           required
           aria-invalid={Boolean(fieldError("password"))}
+          aria-describedby={fieldError("password") ? "password-error" : undefined}
         />
         {fieldError("password") && (
-          <p className="text-xs text-destructive">{fieldError("password")}</p>
+          <p id="password-error" role="alert" className="text-xs text-destructive">
+            {fieldError("password")}
+          </p>
         )}
       </div>
 
@@ -68,7 +76,7 @@ export function LoginForm({ next }: { next?: string | null }) {
 
       <p className="text-center text-sm text-muted-foreground">
         No account yet?{" "}
-        <Link href="/register" className="text-primary underline-offset-4 hover:underline">
+        <Link href="/register" className="text-primary underline underline-offset-4 hover:text-primary/80">
           Register
         </Link>
       </p>

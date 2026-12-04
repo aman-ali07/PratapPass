@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { deleteRuleAction } from "@/app/admin/rules/actions";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ export function RuleDeleteForm({ rule }: { rule: { id: string; label: string } }
     deleteRuleAction,
     initialAdminActionState,
   );
+  // Same two-step gate as DepartmentDeleteForm: one click must not destroy data.
+  const [confirming, setConfirming] = useState(false);
 
   return (
     <form action={formAction} className="grid gap-3">
@@ -23,14 +25,41 @@ export function RuleDeleteForm({ rule }: { rule: { id: string; label: string } }
           {state.message}
         </p>
       )}
-      <Button
-        type="submit"
-        variant="destructive"
-        disabled={pending}
-        className="w-full sm:w-fit"
-      >
-        {pending ? "Deleting…" : `Delete ${rule.label}`}
-      </Button>
+      {confirming ? (
+        <div className="grid gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+          <p className="text-sm text-destructive">
+            Permanently delete the “{rule.label}” rule? This cannot be undone.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={pending}
+              className="w-full sm:w-fit"
+            >
+              {pending ? "Deleting…" : `Yes, delete ${rule.label}`}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirming(false)}
+              disabled={pending}
+              className="w-full sm:w-fit"
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          variant="destructive"
+          onClick={() => setConfirming(true)}
+          className="w-full sm:w-fit"
+        >
+          Delete {rule.label}
+        </Button>
+      )}
     </form>
   );
 }

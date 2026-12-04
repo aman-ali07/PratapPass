@@ -18,6 +18,7 @@ export function ProvideInfoForm({ applicationId }: { applicationId: string }) {
     answerAdditionalInfoAction,
     initialApplicationState,
   );
+  const answerError = state.fieldErrors.text?.join(" ");
 
   return (
     <form action={formAction} noValidate className="grid gap-3">
@@ -41,7 +42,14 @@ export function ProvideInfoForm({ applicationId }: { applicationId: string }) {
           required
           maxLength={2000}
           placeholder="Answer the reviewer's question here — for example, attach context or give the missing details."
+          aria-invalid={Boolean(answerError)}
+          aria-describedby={answerError ? "info-answer-error" : undefined}
         />
+        {answerError && (
+          <p id="info-answer-error" role="alert" className="text-sm text-destructive">
+            {answerError}
+          </p>
+        )}
       </div>
 
       <Button type="submit" disabled={pending} className="w-full sm:w-fit">

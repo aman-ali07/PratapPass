@@ -76,8 +76,13 @@ export function ApplicationForm({
       <input type="hidden" name="reason" value={reason} />
       <div className="grid gap-1.5">
         <Label htmlFor="reason">Reason</Label>
-        <Select value={reason} onValueChange={(value) => setReason(String(value))}>
-          <SelectTrigger id="reason" className="w-full">
+        <Select value={reason} items={REASONS} onValueChange={(value) => setReason(String(value))}>
+          <SelectTrigger
+            id="reason"
+            className="w-full"
+            aria-invalid={Boolean(fieldError("reason"))}
+            aria-describedby={fieldError("reason") ? "reason-error" : undefined}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -88,6 +93,11 @@ export function ApplicationForm({
             ))}
           </SelectContent>
         </Select>
+        {fieldError("reason") && (
+          <p id="reason-error" role="alert" className="text-sm text-destructive">
+            {fieldError("reason")}
+          </p>
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -97,11 +107,15 @@ export function ApplicationForm({
             id="departure"
             type="datetime-local"
             required
+            aria-invalid={Boolean(fieldError("departureAt"))}
+            aria-describedby={fieldError("departureAt") ? "departure-error" : undefined}
             onChange={(event) => setDepartureIso(localToIso(event.target.value))}
           />
           <input type="hidden" name="departureAt" value={departureIso} />
           {fieldError("departureAt") && (
-            <p className="text-sm text-destructive">{fieldError("departureAt")}</p>
+            <p id="departure-error" role="alert" className="text-sm text-destructive">
+              {fieldError("departureAt")}
+            </p>
           )}
         </div>
         <div className="grid gap-1.5">
@@ -110,11 +124,15 @@ export function ApplicationForm({
             id="expectedReturn"
             type="datetime-local"
             required
+            aria-invalid={Boolean(fieldError("expectedReturnAt"))}
+            aria-describedby={fieldError("expectedReturnAt") ? "expectedReturn-error" : undefined}
             onChange={(event) => setReturnIso(localToIso(event.target.value))}
           />
           <input type="hidden" name="expectedReturnAt" value={returnIso} />
           {fieldError("expectedReturnAt") && (
-            <p className="text-sm text-destructive">{fieldError("expectedReturnAt")}</p>
+            <p id="expectedReturn-error" role="alert" className="text-sm text-destructive">
+              {fieldError("expectedReturnAt")}
+            </p>
           )}
         </div>
       </div>
@@ -128,9 +146,13 @@ export function ApplicationForm({
           required
           maxLength={2000}
           placeholder="Where are you going, and why? (Contact details for emergencies help.)"
+          aria-invalid={Boolean(fieldError("explanation"))}
+          aria-describedby={fieldError("explanation") ? "explanation-error" : undefined}
         />
         {fieldError("explanation") && (
-          <p className="text-sm text-destructive">{fieldError("explanation")}</p>
+          <p id="explanation-error" role="alert" className="text-sm text-destructive">
+            {fieldError("explanation")}
+          </p>
         )}
       </div>
 
@@ -147,9 +169,13 @@ export function ApplicationForm({
             type="file"
             accept={DOCUMENT_ACCEPT}
             required
+            aria-invalid={Boolean(fieldError("document"))}
+            aria-describedby={fieldError("document") ? "document-error" : undefined}
           />
           {fieldError("document") && (
-            <p className="text-sm text-destructive">{fieldError("document")}</p>
+            <p id="document-error" role="alert" className="text-sm text-destructive">
+              {fieldError("document")}
+            </p>
           )}
           <p className="text-xs text-muted-foreground">
             The document is verified server-side before it is stored, and is only ever

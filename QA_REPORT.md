@@ -1063,6 +1063,13 @@ file was modified by this pass.
   `id="password-error"` and `role="alert"`, and the inputs reference them through
   `aria-describedby` (set only when an error exists). The other forms listed above still need the
   same treatment.
+- **Closed in this pass** for the four control groups that were still unassociated: the
+  additional-information textarea (`provide-info-form.tsx` → `#info-answer-error`), the application
+  reason `Select` (`application-form.tsx` → `#reason-error`), the user role `Select`
+  (`user-fields.tsx` → `#<id>-role-error`), and the decision radio group
+  (`decision-panel.tsx` → `#decision-action-error`). Each control sets `aria-invalid` and
+  `aria-describedby` only while its error exists, and each message is a `role="alert"` node with a
+  stable `id`.
 - Fix: give each error node a stable `id` and add `aria-describedby={errorId}` to its input; add
   `role="alert"` (or wrap the form errors in one `aria-live="polite"` region).
 
@@ -1074,6 +1081,11 @@ record the intent)**
 - Impact: not a correctness bug — the server action and Zod schema are authoritative — but the
   markup advertises client validation that never runs, and the first feedback always costs a
   round-trip. Either drop the unused `required` attributes or document why `noValidate` is deliberate.
+- **Resolved by documentation in this pass:** `DESIGN_SYSTEM.md` §6 now records the decision — the
+  HTML constraints stay because they describe the field to assistive technology; `noValidate` stays
+  because the Zod schema in the matching server action is the single authority; a second client-side
+  rule set that could drift from it is deliberately not added. Tests therefore target the server
+  action, not native browser bubbles.
 
 **5. Harness false positive — “Print pass” is not dead.**
 - Route: `/student/passes/[id]` · Component: `components/student/qr-pass-card.tsx:40`
@@ -1090,6 +1102,9 @@ record the intent)**
   route compiled for 54 s (`GET /api/passes/[id]/qr 200 in 54358ms`) and the `<img>` delayed the
   `load` event. Warm runs pass. Not a production defect; a skeleton/`loading.tsx` for that segment
   would still improve first-visit perceived speed.
+- **Addressed in this pass:** `app/student/passes/[id]/loading.tsx` renders the same
+  header/main/footer skeleton with `aria-busy="true"`, so a cold first visit shows the page chrome
+  and a placeholder instead of a blank wait on the QR request. The QR request itself is unchanged.
 
 ### 27.3 Limits of this pass (stated, not hidden)
 
@@ -1116,14 +1131,14 @@ stated gap remains; **N/A** = the surface does not exist in this application.
 |---|---|---|---|
 | 1 | Every button performs its intended action | PASS | Route sweep found no placeholder anchor and no empty handler (`grep` for `href="#"`, `javascript:`, empty `onClick`, `alert(` all empty). Destructive deletes now need an explicit confirmation (fixed, §27.2 #1). The one "dead button" flag ("Print pass", `qr-pass-card.tsx:40`) carries `onClick={() => window.print()}` and is a detector false positive (§27.2 #5) |
 | 2 | Every form submits correctly | PASS (structural) | **16** `useActionState` forms; all **16** disable their submit with `disabled={pending}` and relabel it while in flight; each posts to a real server action that validates with Zod and returns a typed `AdminActionState`/`FormState`. No form posts to a missing or empty action |
-| 3 | Every input has appropriate validation | PARTIAL | Validation is server-authoritative (Zod at every action boundary; uploads checked for type/size). Two gaps: field errors are mostly not linked to inputs (only 4 `aria-describedby` app-wide; `/login` was wired in this pass — §27.2 #3), and all 11 client forms set `noValidate`, making every `required` inert (§27.2 #4) |
+| 3 | Every input has appropriate validation | PASS (structural) | Validation is server-authoritative (Zod at every action boundary; uploads checked for type/size). Every rendered field error now carries `id`, `role="alert"`, `aria-invalid` and a resolving `aria-describedby` — including the four control groups closed last (§27.2 #3). `noValidate` is documented as deliberate in `DESIGN_SYSTEM.md` §6, so the inert `required` attributes are a recorded decision, not an oversight (§27.2 #4). Not click-tested (§27.6) |
 | 4 | Navigation routes work correctly | PASS | Internal link crawl resolved every in-app `href`; no 404/500 on a real route. The `/approver` 404 and the deliberate 404 console line came from the harness's own route list (§27.2 #6) |
 | 5 | Modals open and close correctly | N/A | No `<dialog>`, `role="dialog"`, `aria-modal`, or modal component exists in `app/` or `components/` |
 | 6 | Dropdowns work with mouse and keyboard | PARTIAL | Every dropdown is the Base UI `Select` primitive (`components/ui/select.tsx`), which supplies roving focus, Arrow/Home/End movement and typeahead; no hand-rolled menu exists. `SelectTrigger` receives `id="reason"` (`application-form.tsx:80`), and `<button>` is a labelable element, so `<Label htmlFor="reason">` (`:78`) targets a real control. Not click-tested this pass (see §27.6) |
 | 7 | Search returns relevant results | PASS | `/admin/users`: GET form, server-side `ilike` filter, honest empty state ("No users match this search."), malformed values degrade to "no filter" via Zod `.catch()` |
 | 8 | Filters and sorting change displayed data | PASS | `/admin/users` (role + status), `/admin/audit` (actor/action/entity filters), `/admin/documents` — each filter is part of the server query string, so the result set changes, not just the DOM |
 | 9 | Pagination works correctly | PASS | `/admin/audit` only paginated surface: `page` clamped to 1..1000 (`lib/validation/admin.ts`), Newer/Older rendered only when the move is legal, `pageHref()` preserves every active filter |
-| 10 | Loading indicators appear when required | PASS with one gap | All 16 submit buttons disable + relabel while pending; `app/loading.tsx` renders an `aria-busy="true"` skeleton for route transitions. Gap: no nested `loading.tsx` under `/student/passes/[id]`, so a cold first visit waits on the QR request with no skeleton (§27.2 #7) |
+| 10 | Loading indicators appear when required | PASS | All 16 submit buttons disable + relabel while pending; `app/loading.tsx` renders an `aria-busy="true"` skeleton for route transitions, and the slower `/student/passes/[id]` segment now has its own nested `loading.tsx` with the same chrome (§27.2 #7) |
 | 11 | Empty states are handled | PASS | Every list surface renders explicit empty copy (requests, users, documents, audit, rules, departments, notifications) rather than a blank region |
 | 12 | Error states are understandable | PASS | Server actions return typed messages rendered in `role="alert"`; `AdminFormMessage` distinguishes `role="status"` (success) from `role="alert"` (failure) and never leaks stack traces |
 | 13 | Success feedback is displayed | PASS | See the matrix below — every mutating flow ends in a visible confirmation or an obviously changed record |
@@ -1158,6 +1173,17 @@ The typecheck used a fresh build-info file each time so a stale `tsconfig.tsbuil
 or invent diagnostics. (The suite grew from 5 files / 35 tests to 6 / 40 mid-session from the
 parallel workstream; every test passed on the fixed tree.)
 
+Final re-run over the whole tree after the second batch of fixes (fresh build-info again):
+
+```
+./node_modules/.bin/tsc --noEmit --tsBuildInfoFile /tmp/tc-fix2.tsbuildinfo
+                                              → TYPECHECK_EXIT=0
+eslint provide-info-form.tsx application-form.tsx user-fields.tsx
+       decision-panel.tsx app/student/passes/[id]/loading.tsx
+                                              → ESLINT_EXIT=0
+npx vitest run                                → Test Files 8 passed (8); Tests 44 passed (44)
+```
+
 **Fixes applied in this pass (source changes, minimal by intent):**
 
 | File | Change |
@@ -1166,11 +1192,16 @@ parallel workstream; every test passed on the fixed tree.)
 | `components/admin/rule-delete.tsx` | Same two-step confirmation |
 | `components/auth/login-form.tsx` | Field errors get stable ids, `role="alert"`, and `aria-describedby` on the inputs (set only when the error exists) |
 | `components/ui/button.tsx` | Base UI `render` clone fix (predates the read-only decision; removes the `nativeButton` console error) |
+| `components/student/provide-info-form.tsx` | Additional-information textarea now points at its `role="alert"` error node |
+| `components/student/application-form.tsx` | Reason `Select` wired to `#reason-error`; the date/description/document fields use the same pattern |
+| `components/admin/user-fields.tsx` | Role `Select` wired to `#<id>-role-error`; the other user fields use the same pattern |
+| `components/approver/decision-panel.tsx` | Decision radio group described by `#decision-action-error`; remarks error wired |
+| `app/student/passes/[id]/loading.tsx` | Route-level `aria-busy` skeleton for the QR pass page (§27.2 #7) |
+| `DESIGN_SYSTEM.md` | §6 records why `noValidate` + server-authoritative Zod is deliberate (§27.2 #4) |
 
-Deliberately not changed: the four auth pages still lack an `<h1>` (§27.2 #2) — the heading element
-is a page-level design decision and the login page was being edited by the parallel session; the
-remaining 10 forms still need the error-association wiring of §27.2 #3; `purge-documents-form.tsx`
-keeps its one-step flow for the reason given in §27.2 #1.
+Not changed by this batch: the four auth pages' heading element (a page-level design decision
+handled outside this section); `purge-documents-form.tsx` keeps its one-step flow for the reason
+given in §27.2 #1.
 
 ### 27.6 What is still not proven
 
@@ -1188,6 +1219,8 @@ session's build: once the tree is idle, `npx next dev` on an isolated copy plus 
 enough to close the last gap.
 
 **The fixes added in this pass are compile- and lint-clean but not click-tested either.** The
-confirmation gate is a client-state change in two components and the login error wiring is attribute
-plumbing; both should get one browser pass (click Delete → Cancel → confirm; submit a bad email and
-confirm the announcement) before they are considered closed, which this environment could not run.
+confirmation gate is a client-state change in two components, the login and remaining field-error
+wiring is attribute plumbing, and the new route skeleton is a static fallback; all three should get
+one browser pass (click Delete → Cancel → confirm; submit a bad email and confirm the announcement;
+throttle the QR request and confirm the skeleton paints) before they are considered closed, which
+this environment could not run.

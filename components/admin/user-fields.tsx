@@ -44,6 +44,16 @@ export function UserFields({
   const id = useId();
   const requiresDepartment = role === "student" || role === "faculty" || role === "hod";
 
+  // Base UI renders the raw value in the trigger unless `items` maps values to
+  // labels; one array feeds both the trigger and the popup so copy cannot drift.
+  const departmentItems = [
+    { value: "none", label: "No department" },
+    ...departments.map((department) => ({
+      value: department.id,
+      label: `${department.name} (${department.code})`,
+    })),
+  ];
+
   const fieldError = (field: string) => {
     const messages = state.fieldErrors[field];
     return messages?.length ? messages.join(" ") : null;
@@ -61,9 +71,13 @@ export function UserFields({
           maxLength={80}
           autoComplete="off"
           placeholder="Dr. Asha Verma"
+          aria-invalid={Boolean(fieldError("fullName"))}
+          aria-describedby={fieldError("fullName") ? `${id}-fullName-error` : undefined}
         />
         {fieldError("fullName") && (
-          <p className="text-sm text-destructive">{fieldError("fullName")}</p>
+          <p id={`${id}-fullName-error`} role="alert" className="text-sm text-destructive">
+            {fieldError("fullName")}
+          </p>
         )}
       </div>
 
@@ -73,9 +87,15 @@ export function UserFields({
           <input type="hidden" name="role" value={role} />
           <Select
             value={role}
+            items={USER_ROLE_OPTIONS}
             onValueChange={(value) => onRoleChange(String(value) as AdminUserRole)}
           >
-            <SelectTrigger id={`${id}-role`} className="w-full">
+            <SelectTrigger
+              id={`${id}-role`}
+              className="w-full"
+              aria-invalid={Boolean(fieldError("role"))}
+              aria-describedby={fieldError("role") ? `${id}-role-error` : undefined}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -86,6 +106,11 @@ export function UserFields({
               ))}
             </SelectContent>
           </Select>
+          {fieldError("role") && (
+            <p id={`${id}-role-error`} role="alert" className="text-sm text-destructive">
+              {fieldError("role")}
+            </p>
+          )}
         </div>
 
         <div className="grid gap-1.5">
@@ -93,20 +118,29 @@ export function UserFields({
           <input type="hidden" name="departmentId" value={departmentId} />
           <Select
             value={departmentId || "none"}
+            items={departmentItems}
             onValueChange={(value) =>
               onDepartmentChange(String(value) === "none" ? "" : String(value))
             }
           >
-            <SelectTrigger id={`${id}-department`} className="w-full">
+            <SelectTrigger
+              id={`${id}-department`}
+              className="w-full"
+              aria-invalid={Boolean(fieldError("departmentId"))}
+              aria-describedby={
+                fieldError("departmentId") ? `${id}-department-error` : undefined
+              }
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="none" disabled={requiresDepartment}>
-                No department
-              </SelectItem>
-              {departments.map((department) => (
-                <SelectItem key={department.id} value={department.id}>
-                  {department.name} ({department.code})
+              {departmentItems.map((option) => (
+                <SelectItem
+                  key={option.value}
+                  value={option.value}
+                  disabled={option.value === "none" && requiresDepartment}
+                >
+                  {option.label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -115,7 +149,9 @@ export function UserFields({
             {requiresDepartment ? "Required for this role." : "Optional for this role."}
           </p>
           {fieldError("departmentId") && (
-            <p className="text-sm text-destructive">{fieldError("departmentId")}</p>
+            <p id={`${id}-department-error`} role="alert" className="text-sm text-destructive">
+              {fieldError("departmentId")}
+            </p>
           )}
         </div>
       </div>
@@ -132,13 +168,20 @@ export function UserFields({
             autoComplete="off"
             className="uppercase"
             placeholder="24MPGI0001"
-            aria-describedby={`${id}-roll-hint`}
+            aria-invalid={Boolean(fieldError("rollNumber"))}
+            aria-describedby={
+              fieldError("rollNumber")
+                ? `${id}-roll-hint ${id}-roll-error`
+                : `${id}-roll-hint`
+            }
           />
           <p id={`${id}-roll-hint`} className="text-xs text-muted-foreground">
             3-20 letters or digits; stored uppercase.
           </p>
           {fieldError("rollNumber") && (
-            <p className="text-sm text-destructive">{fieldError("rollNumber")}</p>
+            <p id={`${id}-roll-error`} role="alert" className="text-sm text-destructive">
+              {fieldError("rollNumber")}
+            </p>
           )}
         </div>
       ) : (
@@ -151,9 +194,13 @@ export function UserFields({
             maxLength={80}
             autoComplete="off"
             placeholder="Assistant Professor"
+            aria-invalid={Boolean(fieldError("designation"))}
+            aria-describedby={fieldError("designation") ? `${id}-designation-error` : undefined}
           />
           {fieldError("designation") && (
-            <p className="text-sm text-destructive">{fieldError("designation")}</p>
+            <p id={`${id}-designation-error`} role="alert" className="text-sm text-destructive">
+              {fieldError("designation")}
+            </p>
           )}
         </div>
       )}

@@ -29,6 +29,7 @@ export function DecisionPanel({ applicationId }: { applicationId: string }) {
   const [selected, setSelected] = useState<DecisionAction>("approve");
   const wantsRemarks = selected !== "approve";
   const remarksError = state.fieldErrors.remarks?.join(" ");
+  const actionError = state.fieldErrors.action?.join(" ");
 
   return (
     <form action={formAction} noValidate className="grid gap-3">
@@ -40,7 +41,10 @@ export function DecisionPanel({ applicationId }: { applicationId: string }) {
 
       <input type="hidden" name="applicationId" value={applicationId} />
 
-      <fieldset className="grid gap-2 sm:grid-cols-3">
+      <fieldset
+        className="grid gap-2 sm:grid-cols-3"
+        aria-describedby={actionError ? "decision-action-error" : undefined}
+      >
         <legend className="sr-only">Decision</legend>
         {ACTIONS.map((option) => (
           <label
@@ -64,6 +68,11 @@ export function DecisionPanel({ applicationId }: { applicationId: string }) {
           </label>
         ))}
       </fieldset>
+      {actionError && (
+        <p id="decision-action-error" role="alert" className="text-sm text-destructive">
+          {actionError}
+        </p>
+      )}
 
       {wantsRemarks && (
         <div className="grid gap-1.5">
@@ -79,8 +88,14 @@ export function DecisionPanel({ applicationId }: { applicationId: string }) {
                 ? "State the reason for rejecting this request."
                 : "State exactly what the student should provide."
             }
+            aria-invalid={Boolean(remarksError)}
+            aria-describedby={remarksError ? "decision-remarks-error" : undefined}
           />
-          {remarksError && <p className="text-sm text-destructive">{remarksError}</p>}
+          {remarksError && (
+            <p id="decision-remarks-error" role="alert" className="text-sm text-destructive">
+              {remarksError}
+            </p>
+          )}
         </div>
       )}
 

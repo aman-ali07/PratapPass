@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { deleteDepartmentAction } from "@/app/admin/departments/actions";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,9 @@ export function DepartmentDeleteForm({
     deleteDepartmentAction,
     initialAdminActionState,
   );
+  // Deletion is irreversible from the UI, so the first click only reveals the
+  // confirmation; the destructive submit needs a second, explicit click.
+  const [confirming, setConfirming] = useState(false);
 
   return (
     <form action={formAction} className="grid gap-3">
@@ -27,14 +30,41 @@ export function DepartmentDeleteForm({
           {state.message}
         </p>
       )}
-      <Button
-        type="submit"
-        variant="destructive"
-        disabled={pending}
-        className="w-full sm:w-fit"
-      >
-        {pending ? "Deleting…" : `Delete ${department.name}`}
-      </Button>
+      {confirming ? (
+        <div className="grid gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+          <p className="text-sm text-destructive">
+            Permanently delete “{department.name}”? This cannot be undone.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={pending}
+              className="w-full sm:w-fit"
+            >
+              {pending ? "Deleting…" : `Yes, delete ${department.name}`}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirming(false)}
+              disabled={pending}
+              className="w-full sm:w-fit"
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          variant="destructive"
+          onClick={() => setConfirming(true)}
+          className="w-full sm:w-fit"
+        >
+          Delete {department.name}
+        </Button>
+      )}
     </form>
   );
 }
