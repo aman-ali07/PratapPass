@@ -66,9 +66,14 @@ test("a completed seeded application and its pass are reachable and consistent",
   await expect(page.getByText("Approved", { exact: true }).first()).toBeVisible();
 
   // Cross-page consistency: the pass list shows the pass this application issued.
+  // Match the seeded code rather than "the first row" — other journeys issue
+  // newer passes for this student, so list position is not a stable identity.
   await page.goto("/student/passes");
-  const passLink = page.locator('a[href^="/student/passes/"]').first();
-  await expect(passLink).toContainText("MPGI-100F0A");
+  const passLink = page
+    .locator('a[href^="/student/passes/"]')
+    .filter({ hasText: "MPGI-100F0A" })
+    .first();
+  await expect(passLink).toBeVisible();
   await passLink.click();
 
   await expect(page.getByRole("heading", { name: "MPGI-100F0A" })).toBeVisible();

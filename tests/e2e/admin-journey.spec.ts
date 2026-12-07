@@ -46,7 +46,7 @@ function dateFromToday(days: number): string {
 test("a department is created, renamed, blocked from deletion while a rule references it, then deleted", async ({
   page,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(420_000);
 
   const suffix = uniqueSuffix();
   const name = `E2E Robotics ${suffix}`;
@@ -68,10 +68,17 @@ test("a department is created, renamed, blocked from deletion while a rule refer
   await page.reload();
   await expect(page.getByRole("row").filter({ hasText: name })).toContainText(code);
 
-  // 3) Rename on the detail page.
-  await page.getByRole("row").filter({ hasText: name }).getByRole("link", { name: "Edit" }).click();
-  const departmentId = new URL(page.url()).pathname.split("/").pop();
+  // 3) Rename on the detail page. The id comes from the link itself: reading
+  //    `page.url()` right after the click races the client-side navigation and
+  //    can capture the list URL instead of the detail URL.
+  const editLink = page
+    .getByRole("row")
+    .filter({ hasText: name })
+    .getByRole("link", { name: "Edit" });
+  const departmentId = (await editLink.getAttribute("href"))?.split("/").pop();
   expect(departmentId, "edit link must carry the department id").toBeTruthy();
+  await editLink.click();
+  await expect(page).toHaveURL(new RegExp(`/admin/departments/${departmentId}$`));
   await expect(page.getByRole("heading", { name })).toBeVisible();
 
   await page.getByLabel("Name").fill(renamed);
@@ -99,9 +106,12 @@ test("a department is created, renamed, blocked from deletion while a rule refer
   await page.goto(`/admin/departments/${departmentId}`);
   await page.getByRole("button", { name: `Delete ${renamed}` }).click();
   await page.getByRole("button", { name: `Yes, delete ${renamed}` }).click();
+  // The refusal is raised by `fn_admin_delete_department` in ~25ms; the wait is
+  // for the local dev server to finish re-rendering after the action, which can
+  // stall for over a minute on a cold Turbopack compile.
   await expect(
     page.getByRole("alert").filter({ hasText: "Department is still referenced" }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 240_000 });
 
   // 5) Remove the override (two-step confirm) so the department is free.
   await page.goto("/admin/rules");
@@ -113,7 +123,7 @@ test("a department is created, renamed, blocked from deletion while a rule refer
     .click();
   await page.getByRole("button", { name: `Delete Personal (${code})` }).click();
   await page.getByRole("button", { name: `Yes, delete Personal (${code})` }).click();
-  await expect(page).toHaveURL(/\/admin\/rules\?notice=deleted$/);
+  await expect(page).toHaveURL(/\/admin\/rules\?notice=deleted$/, { timeout: 240_000 });
   await expect(
     page.getByRole("status").filter({ hasText: "Department override deleted" }),
   ).toBeVisible();
@@ -122,7 +132,7 @@ test("a department is created, renamed, blocked from deletion while a rule refer
   await page.goto(`/admin/departments/${departmentId}`);
   await page.getByRole("button", { name: `Delete ${renamed}` }).click();
   await page.getByRole("button", { name: `Yes, delete ${renamed}` }).click();
-  await expect(page).toHaveURL(/\/admin\/departments\?notice=deleted$/);
+  await expect(page).toHaveURL(/\/admin\/departments\?notice=deleted$/, { timeout: 240_000 });
   await expect(page.getByRole("status").filter({ hasText: "Department deleted." })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: renamed })).toHaveCount(0);
   await page.reload();

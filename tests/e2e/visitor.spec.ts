@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { ACCOUNTS, signIn, signOut, uniqueSuffix } from "./fixtures";
 
@@ -87,5 +87,147 @@ test("a password-reset request answers generically for a real address", async ({
   // The response must not disclose whether the address exists.
   await expect(
     page.getByRole("status").filter({ hasText: "If an account exists for that address" }),
+  ).toBeVisible();
+});
+
+/** Local Supabase captures outbound mail in Mailpit (supabase/config.toml). */
+const MAILPIT = "http://127.0.0.1:54324";
+
+type MailpitSummary = {
+  messages?: Array<{ ID: string; To?: Array<{ Address: string }> }>;
+};
+
+/** Register a throwaway student and leave the browser signed out. */
+async function registerStudent(
+  page: Page,
+  input: { email: string; rollNumber: string; fullName: string; password: string },
+) {
+  await page.goto("/register");
+  await page.getByLabel("Full name").fill(input.fullName);
+  await page.getByLabel("Roll number").fill(input.rollNumber);
+  await page.getByLabel("Email", { exact: true }).fill(input.email);
+  await page.getByLabel("Password", { exact: true }).fill(input.password);
+  await page.getByRole("button", { name: "Create student account" }).click();
+  await expect(page).toHaveURL(/\/student$/);
+  await signOut(page);
+}
+
+/**
+ * Request a reset and return the callback link the server actually emailed.
+ * Polling Mailpit keeps the test honest: a wrong `redirectTo`, a template
+ * without the token, or a silent delivery failure all fail here instead of
+ * being papered over with a fabricated token.
+ */
+async function emailResetLink(
+  page: Page,
+  request: APIRequestContext,
+  email: string,
+): Promise<string> {
+  await page.goto("/forgot-password");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "If an account exists for that address" }),
+  ).toBeVisible();
+
+  let html = "";
+  const deadline = Date.now() + 60_000;
+  while (!html && Date.now() < deadline) {
+    const inbox = (await (await request.get(`${MAILPIT}/api/v1/messages?limit=50`)).json()) as
+      | MailpitSummary
+      | undefined;
+    const message = inbox?.messages?.find((candidate) =>
+      candidate.To?.some((to) => to.Address.toLowerCase() === email),
+    );
+    if (message) {
+      const detail = (await (
+        await request.get(`${MAILPIT}/api/v1/message/${message.ID}`)
+      ).json()) as { HTML?: string };
+      html = detail.HTML ?? "";
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+  }
+
+  const link = html
+    .match(/href="([^"]*\/auth\/callback[^"]*)"/)?.[1]
+    ?.replaceAll("&amp;", "&");
+  expect(link, "the reset email must carry an absolute callback link").toBeTruthy();
+  return link as string;
+}
+
+/**
+ * The complete recovery loop: request a link, open the message the server
+ * sent, choose a new password, and prove the old credential is dead.
+ */
+test("a student recovers a forgotten password through the emailed link", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(300_000);
+
+  const suffix = uniqueSuffix();
+  const email = `e2e.reset.${suffix}@pratappass.test`;
+  const oldPassword = "JourneyPassw0rd!";
+  const newPassword = "RotatedPassw0rd!";
+
+  await registerStudent(page, {
+    email,
+    rollNumber: `RST${suffix}`,
+    fullName: "Recovery Student",
+    password: oldPassword,
+  });
+
+  const link = await emailResetLink(page, request, email);
+  await page.goto(link);
+  await expect(page).toHaveURL(/\/reset-password$/);
+  await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
+
+  await page.getByLabel("New password").fill(newPassword);
+  await page.getByLabel("Repeat new password").fill(newPassword);
+  await page.getByRole("button", { name: "Set new password" }).click();
+  await expect(page).toHaveURL(/\/student$/);
+  await expect(page.getByRole("heading", { name: "My dashboard" })).toBeVisible();
+
+  // The old credential must be refused and the new one accepted.
+  await signOut(page);
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(oldPassword);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Email or password is incorrect.")).toBeVisible();
+
+  await signIn(page, email, newPassword);
+  await expect(page).toHaveURL(/\/student$/);
+});
+
+test("a used reset link is refused after the password changes", async ({ page, request }) => {
+  test.setTimeout(300_000);
+
+  const suffix = uniqueSuffix();
+  const email = `e2e.replay.${suffix}@pratappass.test`;
+  const password = "RotatedPassw0rd!";
+
+  await registerStudent(page, {
+    email,
+    rollNumber: `RPY${suffix}`,
+    fullName: "Replay Student",
+    password: "JourneyPassw0rd!",
+  });
+
+  const link = await emailResetLink(page, request, email);
+  await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
+  await page.getByLabel("New password").fill(password);
+  await page.getByLabel("Repeat new password").fill(password);
+  await page.getByRole("button", { name: "Set new password" }).click();
+  await expect(page).toHaveURL(/\/student$/);
+
+  // The recovery credential is single-use: replaying it lands on the
+  // explanation instead of minting another session.
+  await signOut(page);
+  await page.goto(link);
+  await expect(page).toHaveURL(/\/forgot-password\?error=link$/);
+  await expect(
+    page.getByRole("alert").filter({ hasText: "That reset link is invalid or has expired" }),
   ).toBeVisible();
 });
