@@ -34,8 +34,8 @@ suspension stops authorizing on the next request instead of at token expiry.
 | Role | Portal | Job in the system |
 |---|---|---|
 | `student` | `/student` | submit applications, answer information requests, view own passes, download own medical document |
-| `faculty` | `/approver` | decide assigned steps for **own department** |
-| `hod` | `/approver` | decide HOD steps, see department passes, skip-to-HOD emergency step |
+| `faculty` | `/approver` (+ `/student` for own passes) | decide assigned steps for **own department**; file their own gate-pass applications |
+| `hod` | `/approver` (+ `/student` for own passes) | decide HOD steps, see department passes, skip-to-HOD emergency step; file own applications |
 | `security` | `/verify` | verify a presented pass and record exit/return; **no browsing** |
 | `admin` | `/admin` | users, departments, rules, analytics, audit, documents, sessions — all through guarded RPCs |
 
@@ -71,10 +71,10 @@ Legend: ✅ allowed · ↪ server redirect to the caller's own portal · 🔒 si
 | `/` landing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `/login`, `/register`, `/forgot-password`, `/reset-password` | ✅ | ↪ | ↪ | ↪ | ↪ | ↪ |
 | `/verify` (token in query) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `/student` dashboard | 🔒 | ✅ | ↪ `/approver/requests` | ↪ `/approver/requests` | ↪ `/verify` | ↪ `/admin` |
-| `/student/apply` | 🔒 | ✅ | ↪ | ↪ | ↪ | ↪ |
-| `/student/requests`, `/student/requests/[id]` | 🔒 | ✅ own | ↪ | ↪ | ↪ | ↪ |
-| `/student/passes`, `/student/passes/[id]` | 🔒 | ✅ own | ↪ | ↪ | ↪ | ↪ |
+| `/student` dashboard | 🔒 | ✅ | ✅ own | ✅ own | ↪ `/verify` | ↪ `/admin` |
+| `/student/apply` | 🔒 | ✅ if day-scholar; ineligible roles see a refusal panel, no form | ✅ | ✅ | ↪ | ↪ |
+| `/student/requests`, `/student/requests/[id]` | 🔒 | ✅ own · 404 foreign | ✅ rows RLS returns (own + dept) · 404 out of scope | ✅ same | ↪ | ↪ |
+| `/student/passes`, `/student/passes/[id]` | 🔒 | ✅ own · 404 foreign | ✅ own · 404 foreign | ✅ own · 404 foreign | ↪ | ↪ |
 | `/approver/requests`, `/approver/requests/[id]` | 🔒 | ↪ `/student` | ✅ dept | ✅ dept | ↪ | ↪ |
 | `/approver/history` | 🔒 | ↪ | ✅ dept | ✅ dept | ↪ | ↪ |
 | `/admin` and `/admin/*` (users, users/[id], departments, departments/[id], rules, rules/[id], documents, analytics, audit) | 🔒 | ↪ `/student` | ↪ `/approver/requests` | ↪ `/approver/requests` | ↪ `/verify` | ✅ |
@@ -83,8 +83,17 @@ Legend: ✅ allowed · ↪ server redirect to the caller's own portal · 🔒 si
 holder name, department, pass code, window, and exit state (`KI-028`). It never returns reason text,
 medical content, or document links.
 
-Wrong-portal redirects are computed server-side by `lib/auth/landing.ts#landingPathForRole`; a role
-never renders another portal's shell, even for one frame.
+Wrong-portal redirects are computed server-side by `lib/auth/landing.ts#landingPathForRole`
+(`/approver/requests` for faculty/HOD, `/verify` for security, `/admin` for admin), and every student
+page repeats the applicant check before rendering, so security/admin never get the applicant shell
+even for one frame.
+
+Faculty and HOD are **dual-surface**: staff are applicants for their own passes (PRD FA-0,
+`APPLICANT_ROLES`), so `/student*` renders for them and `/approver*` is their landing portal. The URL
+prefix is therefore a layout label, not a tenant boundary — the boundary is RLS row scope. A CSE
+faculty member opening `/student/requests/<cse-id>` sees a case they are entitled to read as an
+approver, in the applicant layout; a row outside their scope renders *Page not found*. Writes stay
+owner-only (`fn_provide_info` refuses a non-owner). Recorded as a residual risk in §10.6.
 
 ---
 
@@ -141,7 +150,7 @@ the actor from `auth.uid()` and re-validate role, department, step role, and ste
 
 | Function | Allowed actor | Enforced (not just checked) |
 |---|---|---|
-| `fn_submit_application` | active student, eligible residency | student id from session; no `student_id` argument |
+| `fn_submit_application` | active applicant: day-scholar student, or faculty/HOD | applicant id from `auth.uid()`; no `student_id` argument; re-checks `private.applicant_eligibility` |
 | `fn_decide_application` | active faculty/HOD | own department + assigned active step + status |
 | `fn_provide_info` | owning applicant | row ownership inside the function |
 | `fn_gate_record` | active security/admin | role check; classification from token |
@@ -226,10 +235,10 @@ All commands were run in this session against the seeded local stack.
 
 | Check | Command | Result |
 |---|---|---|
-| Authorization matrix (61 cases) | `npx vitest run tests/authorization-matrix.test.ts` | **61 passed** |
+| Authorization matrix (61 cases) | `npx vitest run tests/authorization-matrix.test.ts` | **61 passed** (re-run at `9873b8f`, 19.2 s) |
 | Handler contracts + matrix | `npx vitest run tests/api-handlers.test.ts tests/authorization-matrix.test.ts` | **115 passed** |
 | Anonymous HTTP contracts | `npm run test:http` | **14 passed** (1.6 m) |
-| Authenticated HTTP ID-swap / console / role surface | `npx playwright test tests/e2e/authorization.spec.ts --project=chromium` | **5 passed** (post-merge, 8.6 m) |
+| Authenticated HTTP ID-swap / console / role surface | `npx playwright test tests/e2e/authorization.spec.ts --project=chromium` | **5 passed** (extended faculty case, 2.1 m on a warm server) |
 | Full unit suite | `npm test` | **274 passed / 0 failed** (20 files, post-merge run). The T-23 run recorded 3 failures in `tests/api-types-sync.test.ts`; that file is tracked and its `WIRE_TO_DOMAIN` map omitted `department`, repaired during T-24 |
 | Type check | `npm run typecheck` | **0 errors** |
 | Lint | `npm run lint` | 0 errors, 3 warnings (`scripts/dev/interaction-audit.mjs`, pre-existing) |
@@ -250,9 +259,14 @@ so "redirected" and "no data leaked" are checked separately.
 
 The faculty case pins the **merged** contract: `/admin/users` bounces to `/approver/requests` and the
 gate endpoint is `403`, but `/student` is now a legitimate landing page for a staff applicant (PRD
-FA-0 / T-25) and renders their own empty dashboard. The case therefore asserts what still separates
-tenants — a foreign-department application (`ECE_APPLICATION`) renders *Page not found* — instead of
-the pre-merge claim that faculty never reach `/student`.
+FA-0 / T-25) and renders their own empty dashboard. The same session backs the §4 staff-applicant
+cells: `/student/apply` renders the form (not the residency refusal panel), `/student/passes` opens,
+a foreign-department application (`ECE_APPLICATION`) renders *Page not found*, and the CSE case the
+caller may read as an approver renders as *Medical gate pass* — the RLS-scope behaviour pinned
+rather than merely described. The DB layer behind those columns was read back too:
+`private.eligibility_of` returns `eligible` for `faculty`/`hod` regardless of residency and gates a
+student on `residency = 'day_scholar'`, while `fn_submit_application` derives the applicant from
+`auth.uid()` and takes no `student_id` argument.
 
 Two dev-mode details the spec accounts for rather than works around silently: a page route that
 calls `notFound()` after an `await` has already flushed a `200` shell (the rendered not-found page
@@ -302,3 +316,6 @@ npx playwright test tests/e2e/authorization.spec.ts --project=chromium
 
 After any schema change, also run `npm test` — `tests/least-privilege.test.ts` fails on a widened
 grant, and `tests/rls.test.ts` fails on a widened policy.
+
+`/student*` for staff is expected, not a leak: §4's faculty/HOD cells and §10.6 explain the row-scope
+rule, and the E2E case asserts both the in-scope render and the foreign *Page not found*.

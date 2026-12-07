@@ -167,8 +167,25 @@ test("faculty keeps the approver portal, never the console, and reads no foreign
   await expect(page.getByRole("heading", { name: "My dashboard" })).toBeVisible();
   expect(await page.content()).not.toContain(ADMIN_ONLY_COPY);
 
+  // Staff eligibility is a real grant (`private.eligibility_of` → eligible), so
+  // the form renders rather than the residency refusal panel, and the list pages
+  // open on the caller's own rows.
+  await page.goto("/student/apply");
+  await expect(page.getByRole("heading", { name: "New gate-pass application" })).toBeVisible();
+  await expect(
+    page.getByText("Gate passes are not available for your account."),
+  ).toHaveCount(0);
+  await page.goto("/student/passes");
+  await expect(page.getByRole("heading", { name: "My passes" })).toBeVisible();
+
+  // The boundary is RLS row scope, not the `/student` prefix: a foreign-
+  // department case is absent (404), while a CSE case a faculty member may read
+  // as an approver still renders here. Pinning both halves keeps the surface
+  // caveat in ROLE_PERMISSION_MATRIX §10.6 honest instead of silent.
   await page.goto(`/student/requests/${ECE_APPLICATION}`);
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await page.goto(`/student/requests/${CSE_APPLICATION}`);
+  await expect(page.getByRole("heading", { name: "Medical gate pass" })).toBeVisible();
 });
 
 test("security has no case-file or console access; admin keeps both", async ({

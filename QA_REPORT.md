@@ -2911,10 +2911,10 @@ construction now, not by luck.
 
 | Layer | Command | Result |
 |---|---|---|
-| DB authorization matrix (61 cases) | `npx vitest run tests/authorization-matrix.test.ts` | **61 passed (61)** |
+| DB authorization matrix (61 cases) | `npx vitest run tests/authorization-matrix.test.ts` | **61 passed (61)** (re-run at `9873b8f`, 19.2 s) |
 | Matrix + route-handler contracts | `npx vitest run tests/api-handlers.test.ts tests/authorization-matrix.test.ts` | **115 passed (115)** |
 | Anonymous HTTP contracts | `npm run test:http` | **14 passed** |
-| Authenticated HTTP: id-swap, role endpoints, console | `npx playwright test tests/e2e/authorization.spec.ts --project=chromium` | **5 passed** (post-merge, 8.6 m on a shared dev server) |
+| Authenticated HTTP: id-swap, role endpoints, console | `npx playwright test tests/e2e/authorization.spec.ts --project=chromium` | **5 passed** (extended faculty case, 2.1 m on a warm server) |
 | Types | `npm run typecheck` | **0 errors** at the time of this run (2 errors surfaced in `tests/api-types-sync.test.ts`, since repaired in T-24 — see §33.4) |
 | Lint | `npm run lint` | 0 errors, 3 warnings (`scripts/dev/interaction-audit.mjs`, pre-existing) |
 | Full unit suite | `npm test` | **20 files, 274 passed / 0 failed** (post-merge run) |
@@ -2924,19 +2924,28 @@ The first pass recorded 15 files / **253 passed / 3 failed**, all three in
 merging `origin/main`'s residency workstream, because that merge rewrote the document, pass-QR and
 provide-info routes this section covers: `npx vitest run tests/authorization-matrix.test.ts
 tests/api-handlers.test.ts` → **115 passed (115)**, `npm test` → **20 files / 274 passed**,
-`npm run typecheck` → exit 0, and the authenticated E2E suite → **5 passed** (8.6 m). Two assumptions
-had to be corrected against the merged behaviour, and neither was a security relaxation:
+`npm run typecheck` → exit 0, and the authenticated E2E suite → **5 passed** (2.1 m on a warm
+server). Two assumptions had to be corrected against the merged behaviour, and neither was a
+security relaxation:
 
 1. One handler case was re-signed-in as a different user (`serveDocument`'s fixture is owned by the
    current session). T-25 lets staff own requests, so signing in as the owner turned the "approver
    from another department" case into an applicant-path test.
 2. The E2E case formerly titled "faculty reaches the approver portal only" now asserts the merged
    contract: faculty/HOD **may** open `/student` (their own empty applicant dashboard, no admin
-   copy), while a foreign-department case (`ECE_APPLICATION`) still renders *Page not found* and
-   `/admin/users` still bounces to `/approver/requests`. The stronger claim it used to make — that
-   faculty cannot see another CSE case at the applicant URL — is deliberately gone: RLS gives CSE
-   faculty the CSE row as an **approver**, so the surface label is no longer a boundary. Writes
-   remain owner-only (`fn_provide_info`), and the cross-department read is denied.
+   copy), `/student/apply` offers the form, `/student/passes` opens, while a foreign-department case
+   (`ECE_APPLICATION`) still renders *Page not found* and `/admin/users` still bounces to
+   `/approver/requests`. The stronger claim it used to make — that faculty cannot see another CSE
+   case at the applicant URL — is deliberately gone: RLS gives CSE faculty the CSE row as an
+   **approver**, so the spec now pins that a CSE case renders *Medical gate pass* while the ECE one
+   is absent. Writes remain owner-only (`fn_provide_info`), and the cross-department read is denied.
+
+`ROLE_PERMISSION_MATRIX.md` §4 was corrected to match, so the deliverable does not claim a faculty
+redirect the code no longer performs: `/student`, `/student/apply`, `/student/requests` and
+`/student/passes` are now `✅` for faculty and HOD (own rows; a day-scholar check on the student
+column), with security/admin still redirected to their own portal. The DB rule behind that column
+was read back, not inferred: `private.eligibility_of` → `eligible` for `faculty`/`hod` regardless of
+residency.
 
 The matrix suite covers, per identity: identity resolution (`get_user_role`, `is_admin`,
 `applicant_eligibility`), anonymous reads across all 11 client-readable tables plus workflow RPCs, the
