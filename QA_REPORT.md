@@ -2879,7 +2879,7 @@ the admin console. The brief's "restricted/suspended user" case is exactly this 
 reproduced first: suspended student read 41 applications, suspended faculty decided, suspended
 security recorded, suspended admin listed users — all `PASS` in the RED run.
 
-`supabase/migrations/0032_deactivated_accounts_denied.sql` closes it:
+`supabase/migrations/0037_deactivated_accounts_denied.sql` closes it:
 
 | Change | Effect |
 |---|---|
@@ -2895,7 +2895,7 @@ Reactivation needs no token work: restoring `is_active` restores the role on the
 guards and the admin predicate turned out to be NULL-propagating: `if v_role not in ('faculty','hod')`
 and `if not is_admin()` both evaluate to `NULL` when the role is `NULL`, so the *denial branch never
 ran*. A deactivated account would have passed `fn_decide_application`, `fn_gate_record` and
-`fn_provide_info`. `0032` rewrites them to test `v_role is null` explicitly. Fail-closed by
+`fn_provide_info`. `0037` rewrites them to test `v_role is null` explicitly. Fail-closed by
 construction now, not by luck.
 
 ### 33.2 Evidence
@@ -3001,7 +3001,7 @@ There is no `status` column: the state is `(valid_from, expires_at, revoked_at, 
 
 | Entity | Initial → allowed → forbidden | Authority / DB effect | Frontend | Error behavior |
 |---|---|---|---|---|
-| `profiles.is_active` | active → inactive via `fn_admin_set_user_active`; inactive → active via the same function. Forbidden: a self-service role flip or a suspended session authorizing anything | `0032` makes `get_user_role()` return NULL when inactive, so every policy and guard fails closed; GoTrue bans sign-in; sessions already minted are inert | admin users console; no operable delete for accounts with history | deactivated submit/decide/scan/QR calls raise the named "account has been deactivated" error |
+| `profiles.is_active` | active → inactive via `fn_admin_set_user_active`; inactive → active via the same function. Forbidden: a self-service role flip or a suspended session authorizing anything | `0037` makes `get_user_role()` return NULL when inactive, so every policy and guard fails closed; GoTrue bans sign-in; sessions already minted are inert | admin users console; no operable delete for accounts with history | deactivated submit/decide/scan/QR calls raise the named "account has been deactivated" error |
 | `notifications.read_at` | unread → read via `fn_mark_notifications_read`; no reverse transition; append-only otherwise | one UPDATE through the definer function, scoped to the caller | bell/list UI shows unread count | no client UPDATE grant |
 | `email_outbox.status` | `pending → sent` (delivery OK) or `pending → failed` (attempts ≥ max); `pending → pending` with incremented `attempts` on a retryable failure; `skipped` for intentionally dropped mail | the cron route claims with a compare-and-swap on `attempts` + `status='pending'`, so overlapping invocations cannot send the same row twice | none (operator-only via `/admin/audit` and logs) | 503 when Resend is unconfigured; per-row `last_error`, no payload leak |
 | `approval_rules` | one authoritative row per `(department, reason)`; edited in place by `fn_admin_update_rule`, replaced by create/delete; no `is_active` toggle | partial unique index prevents two active defaults; `0020` resolves department rule before global | admin rules console; `fn_student_rules` drives the student form | deleting the global default is refused with explicit copy |
@@ -3031,7 +3031,7 @@ rejection chain, gate lifecycle, append-only) and covers each requested case:
 
 | # | Finding | Severity | Status |
 |---|---|---|---|
-| SM-01 | `0032` renamed the `fn_provide_info` error from "Only the owning **student**…" to "Only the owning **applicant**…", but `app/student/requests/[id]/actions.ts` only recognised the old string, so a legitimate refusal degraded to generic copy. | Low (UX) | **Fixed** — both spellings are now in the known-message set; the fixture pins the DB side and §33 already pins the new wording |
+| SM-01 | `0037` renamed the `fn_provide_info` error from "Only the owning **student**…" to "Only the owning **applicant**…", but `app/student/requests/[id]/actions.ts` only recognised the old string, so a legitimate refusal degraded to generic copy. | Low (UX) | **Fixed** — both spellings are now in the known-message set; the fixture pins the DB side and §33 already pins the new wording |
 | SM-02 | `email_outbox` counted a row `sent` even when the final "mark sent" UPDATE failed, leaving it `pending` for the next cron window: a duplicate delivery if the email itself had already succeeded. | Medium | **Fixed (KI-035)** — `sendEmail` forwards the outbox row `id` as Resend's `Idempotency-Key`, so a retry after a lost mark-sent write is deduplicated by the provider for 24h. The claim CAS still prevents concurrent double-send. Pinned by `tests/email-sender.test.ts` (4 cases) and the outbox assertion in `tests/api-handlers.test.ts`. Residual: a worker that dies after claiming but before sending has no lease — delivery latency only, never duplication |
 | SM-03 | `fn_gate_verify` folded "before `valid_from`" into `expired`, so API consumers got a misleading classification for a pass that was merely early. The UI corrected the copy presentation-only. | Low | **Fixed** — `0035` adds `not_yet_valid` to `verification_result`; `0036` rewrites both gate functions so `now() < valid_from` returns `not_yet_valid` while a closed window stays `expired`. Precedence is now revoked > already_returned > already_exited > not_yet_valid > expired > valid. `lib/gate/results.ts`, `app/verify/page.tsx` and the DB enum are synchronized; `tests/fixtures/state-machine.sql` asserts both functions and the log row, and `tests/api-contract.test.ts` still pins `GATE_RESULTS` to `pg_enum('verification_result')` |
 | SM-04 | `app_status` and `step_status` are plain enums: the *set* of legal edges is enforced by the definer functions, not by a transition trigger. A future privileged writer could still set an arbitrary status; `0024` only guarantees decided rows carry actor/time. | Low (architectural) | **Accepted** — this is the documented design (§4.2); every client path goes through functions and the fixture proves the guards for all reachable transitions |

@@ -14,6 +14,7 @@ import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
 import { QrPassCard } from "@/components/student/qr-pass-card";
 import { REASON_LABELS, StatusBadge } from "@/components/student/status-badge";
+import { isApplicantRole } from "@/lib/auth/applicant";
 import { landingPathForRole } from "@/lib/auth/landing";
 import { formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -80,7 +81,7 @@ export default async function StudentPassDetailPage({
     .select("role, full_name, roll_number")
     .eq("id", user.id)
     .maybeSingle();
-  if (profile?.role !== "student") {
+  if (!isApplicantRole(profile?.role)) {
     redirect(landingPathForRole(profile?.role));
   }
 

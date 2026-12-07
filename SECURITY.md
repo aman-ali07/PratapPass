@@ -1,6 +1,6 @@
 # SECURITY — PratapPass
 
-Status: **implemented and verified locally** (T-02 → T-15, plus the backend audit). Cloud
+Status: **implemented and verified locally** (T-02 → T-22, plus the backend audit). Cloud
 deployment and production secrets are still pending (`KNOWN_ISSUES.md` KI-002); abuse controls are
 implemented (rate limiting, §5.1) but have not been exercised under real traffic.
 
@@ -12,7 +12,7 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
   client-writable** (no INSERT/UPDATE policy allows role changes outside the admin function), and
   every session-sensitive read re-derives the role server-side from `profiles` (no trust in client
   claims beyond Supabase's own `sub`).
-- **Deactivation is an authorization fact, evaluated per request (`0032`).** `get_user_role()`
+- **Deactivation is an authorization fact, evaluated per request (`0037`).** `get_user_role()`
   returns `NULL` while `profiles.is_active` is false, so RLS and every `SECURITY DEFINER` guard deny
   a deactivated account immediately rather than when its access token expires. A GoTrue ban stops
   new sessions; it does not invalidate an already-minted JWT, so the database — not the token — is
@@ -36,6 +36,22 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
   refuse self-demotion, demoting the final admin, approvers with pending steps, and students with
   in-flight applications. There is **no user deletion** (D-020, KI-015): approval/audit history
   references the account, and the `audit_logs.actor_id` FK is `ON DELETE RESTRICT` (0014).
+- **Gate-pass eligibility (T-25).** A pass may be issued only to **day-scholar students** and
+  **teaching staff** (faculty/HOD). `profiles.residency` is chosen by the student at signup and is
+  **not client-writable** (the 0002 column grants cover only `full_name`/`phone`); an administrator
+  corrects it through `fn_admin_update_user`. The rule is enforced inside `fn_submit_application`
+  (fail-closed on a hosteller or a student whose residency is not on file), so hiding the form or
+  a forged request cannot bypass it. **`0033` makes the boundary continuous** — one classifier
+  (`private.eligibility_of` / `private.applicant_eligibility`) is shared by submission, issuance
+  and the gate; an admin correction that makes a student ineligible **revokes unused passes and
+  closes in-flight applications** immediately (audited, student notified), `fn_issue_pass` refuses
+  to mint a pass for an ineligible applicant (the approval rolls back), and the gate refuses an
+  `exit` for an ineligible holder, revoking the pass on the spot. A pass with a recorded valid
+  exit stays live so the return can complete; it still cannot open a second exit. The declared
+  value is not verified against an institutional roster — that is the remaining, owner-supplied
+  gap (KI-030). Faculty/HOD own their applications exactly like students under
+  the renamed `*_select_applicant_own` policies; they still go through the configured approval
+  chain (HOD self-approval is accepted, as for any HOD-assigned step).
 - **Approval rules (T-12c).** `approval_rules` is admin-readable and client-unwritable; every change
   goes through `fn_admin_*_rule`, which re-checks `is_admin()` and re-validates the chain shape
   server-side (1–2 distinct roles from `{faculty,hod}`). Emergency is pinned to a single HOD step by
@@ -63,8 +79,9 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
 
 | Actor | Sees / may act on |
 |---|---|
-| Student | own applications/profile; own medical documents (via signed URL); own notifications |
-| Faculty / HOD | applications in their department (and assigned steps) — read, decide; documents of those applications (via signed URL) |
+| Student (day scholar) | own applications/profile; own medical documents (via signed URL); own notifications |
+| Student (hosteller) | same self-scope reads, but **cannot submit** (refused by `fn_submit_application`) |
+| Faculty / HOD | applications in their department (and assigned steps) — read, decide; documents of those applications (via signed URL); **plus their own applications/passes as an applicant** (0032) |
 | Security | only verification results computed by `fn_gate_record` from a presented token; **no browsing of passes or documents** |
 | Admin | all read for administration; workflow writes still only via functions; department writes only via the T-12a functions; user/role writes only via the T-12b functions; rule writes only via the T-12c functions; analytics/audit reads only via the 0016 RPCs |
 | Everyone | no UPDATE/DELETE on `approval_actions`, `gate_verification_logs`, `audit_logs` (append-only) |
@@ -73,7 +90,7 @@ Forgery resistance: approvals validate **acting role = active step's role + step
 SECURITY DEFINER function — even a compromised client cannot pre-approve or skip the chain.
 
 Row scope is not the whole story: a deactivated account has **no role at all** under this matrix
-(`0032`), so its rows resolve to zero and its function calls are refused even while its JWT is
+(`0037`), so its rows resolve to zero and its function calls are refused even while its JWT is
 still valid. The full tested surface — five roles, seven identity states, every page, handler and
 table, plus the tampering attempts — is recorded in `ROLE_PERMISSION_MATRIX.md`.
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { canRequestGatePass } from "@/lib/auth/applicant";
 import { sniffDocumentMime } from "@/lib/documents/magic";
+import { signUpSchema } from "@/lib/validation/auth";
 import {
   DOCUMENT_MAX_BYTES,
   applicationSchema,
@@ -170,5 +172,48 @@ describe("gate validation", () => {
     expect(
       gateRecordRequestSchema.safeParse({ token: "MPGI-100F0A", event: "exit" }).success,
     ).toBe(true);
+  });
+});
+
+describe("signUpSchema residency", () => {
+  const base = {
+    fullName: "  Asha   Verma ",
+    rollNumber: "24mpgi0001",
+    email: "Asha@Example.test ",
+    password: "LongEnough1",
+  };
+
+  it("accepts both residency values and normalizes the shared fields", () => {
+    const day = signUpSchema.parse({ ...base, residency: "day_scholar" });
+    expect(day.residency).toBe("day_scholar");
+    expect(day.rollNumber).toBe("24MPGI0001");
+    expect(day.email).toBe("asha@example.test");
+    expect(day.fullName).toBe("Asha Verma");
+
+    expect(signUpSchema.safeParse({ ...base, residency: "hosteller" }).success).toBe(true);
+  });
+
+  it("requires the student to choose a residency", () => {
+    for (const residency of [undefined, "", "warden"]) {
+      const result = signUpSchema.safeParse({ ...base, residency });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(["residency"]);
+    }
+  });
+});
+
+describe("canRequestGatePass", () => {
+  it("allows day scholars and teaching staff", () => {
+    expect(canRequestGatePass("student", "day_scholar")).toBe(true);
+    expect(canRequestGatePass("faculty", null)).toBe(true);
+    expect(canRequestGatePass("hod", null)).toBe(true);
+  });
+
+  it("refuses hostellers, undeclared students, and non-applicant staff", () => {
+    expect(canRequestGatePass("student", "hosteller")).toBe(false);
+    expect(canRequestGatePass("student", null)).toBe(false);
+    expect(canRequestGatePass("security", null)).toBe(false);
+    expect(canRequestGatePass("admin", null)).toBe(false);
+    expect(canRequestGatePass(null, null)).toBe(false);
   });
 });

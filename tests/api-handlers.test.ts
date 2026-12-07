@@ -413,6 +413,11 @@ describe("GET /api/documents/[id]", () => {
 
   it("refuses security staff and an approver from another department", async () => {
     serveDocument();
+    // The fixture document belongs to UUID_A. Sign in as someone else: since
+    // T-22 staff may file their own requests, so judging UUID_A's own file as
+    // "an approver from another department" would test the applicant path, not
+    // the foreign-department denial this case is about.
+    mocks.getUser.mockResolvedValue({ data: { user: { id: UUID_B } } });
     for (const [role, department] of [
       ["security", null],
       ["faculty", "dept-2"],

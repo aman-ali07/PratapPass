@@ -54,6 +54,7 @@ export function UserEditForm({
         departmentId={departmentId}
         rollNumber={user.roll_number}
         designation={user.designation}
+        residency={user.residency}
         onRoleChange={setRole}
         onDepartmentChange={setDepartmentId}
       />

@@ -28,6 +28,7 @@ export function UserFields({
   departmentId,
   rollNumber,
   designation,
+  residency,
   onRoleChange,
   onDepartmentChange,
 }: {
@@ -38,6 +39,7 @@ export function UserFields({
   departmentId: string;
   rollNumber?: string | null;
   designation?: string | null;
+  residency?: "day_scholar" | "hosteller" | null;
   onRoleChange: (role: AdminUserRole) => void;
   onDepartmentChange: (departmentId: string) => void;
 }) {
@@ -157,32 +159,57 @@ export function UserFields({
       </div>
 
       {role === "student" ? (
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-roll`}>Roll number</Label>
-          <Input
-            id={`${id}-roll`}
-            name="rollNumber"
-            defaultValue={state.submitted?.["rollNumber"] ?? rollNumber ?? ""}
-            required
-            maxLength={20}
-            autoComplete="off"
-            className="uppercase"
-            placeholder="24MPGI0001"
-            aria-invalid={Boolean(fieldError("rollNumber"))}
-            aria-describedby={
-              fieldError("rollNumber")
-                ? `${id}-roll-hint ${id}-roll-error`
-                : `${id}-roll-hint`
-            }
-          />
-          <p id={`${id}-roll-hint`} className="text-xs text-muted-foreground">
-            3-20 letters or digits; stored uppercase.
-          </p>
-          {fieldError("rollNumber") && (
-            <p id={`${id}-roll-error`} role="alert" className="text-sm text-destructive">
-              {fieldError("rollNumber")}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-roll`}>Roll number</Label>
+            <Input
+              id={`${id}-roll`}
+              name="rollNumber"
+              defaultValue={state.submitted?.["rollNumber"] ?? rollNumber ?? ""}
+              required
+              maxLength={20}
+              autoComplete="off"
+              className="uppercase"
+              placeholder="24MPGI0001"
+              aria-invalid={Boolean(fieldError("rollNumber"))}
+              aria-describedby={
+                fieldError("rollNumber")
+                  ? `${id}-roll-hint ${id}-roll-error`
+                  : `${id}-roll-hint`
+              }
+            />
+            <p id={`${id}-roll-hint`} className="text-xs text-muted-foreground">
+              3-20 letters or digits; stored uppercase.
             </p>
-          )}
+            {fieldError("rollNumber") && (
+              <p id={`${id}-roll-error`} role="alert" className="text-sm text-destructive">
+                {fieldError("rollNumber")}
+              </p>
+            )}
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-residency`}>Residency</Label>
+            <select
+              id={`${id}-residency`}
+              name="residency"
+              defaultValue={residency ?? ""}
+              aria-describedby={`${id}-residency-hint`}
+              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+            >
+              <option value="">Not recorded</option>
+              <option value="day_scholar">Day scholar</option>
+              <option value="hosteller">Hosteller</option>
+            </select>
+            <p id={`${id}-residency-hint`} className="text-xs text-muted-foreground">
+              Only day scholars can request gate passes.
+            </p>
+            {fieldError("residency") && (
+              <p role="alert" className="text-sm text-destructive">
+                {fieldError("residency")}
+              </p>
+            )}
+          </div>
         </div>
       ) : (
         <div className="grid gap-1.5">

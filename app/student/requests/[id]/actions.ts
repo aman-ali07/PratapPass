@@ -16,8 +16,8 @@ import { infoAnswerSchema } from "@/lib/validation/application";
  */
 function friendlyInfoError(message: string): string {
   const known = new Set([
-    // 0032 renamed "student" to "applicant"; keep both so a pending deploy on
-    // the old schema still surfaces actionable copy instead of the generic one.
+    // The DB function's wording moved from "student" to "applicant"; keep both
+    // so a deploy running the older schema still surfaces actionable copy.
     "Only the owning applicant may provide information",
     "Only the owning student may provide information",
     "This application is not awaiting additional information",

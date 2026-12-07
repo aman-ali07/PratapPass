@@ -121,12 +121,17 @@ Password for every account: `DemoPassw0rd!`
 
 | Role | Email | Scope | Open after login |
 |---|---|---|---|
-| Student | `aarav.demo@pratappass.test` | CSE, roll `24FAKE0001` | `/student` |
-| Student | `isha.demo@pratappass.test` | ECE, roll `24FAKE0002` | `/student` |
-| Faculty | `faculty.demo@pratappass.test` | CSE review queue | `/approver/requests` |
-| HOD | `hod.demo@pratappass.test` | CSE final approval | `/approver/requests` |
+| Student (day scholar) | `aarav.demo@pratappass.test` | CSE, roll `24FAKE0001` | `/student` |
+| Student (day scholar) | `isha.demo@pratappass.test` | ECE, roll `24FAKE0002` | `/student` |
+| Student (hosteller) | `hosteller.demo@pratappass.test` | CSE, roll `24FAKE0003` — **cannot apply** | `/student` |
+| Faculty | `faculty.demo@pratappass.test` | CSE review queue, and may apply | `/approver/requests` |
+| HOD | `hod.demo@pratappass.test` | CSE final approval, and may apply | `/approver/requests` |
 | Security | `security.demo@pratappass.test` | Gate verification + recording | `/verify` |
 | Admin | `admin.demo@pratappass.test` | Full console | `/admin` |
+
+Only day-scholar students and teaching staff can submit a gate-pass application; hostellers are
+refused because hostel outings go through the warden. Residency is chosen at student registration
+and can be corrected by an admin on `/admin/users/[id]`.
 
 There is no cross-portal navigation bar yet, so staff should open their portal URL directly.
 

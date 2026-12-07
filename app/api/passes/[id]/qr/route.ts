@@ -69,11 +69,11 @@ export async function GET(
     .eq("id", user.id)
     .maybeSingle();
 
-  // A deactivated account is unauthorized here even while its JWT is valid.
-  const scopeOk =
-    profile?.is_active === true &&
-    (profile?.role === "admin" ||
-      (profile?.role === "student" && pass.application.student_id === user.id));
+  // A deactivated account is unauthorized here even while its JWT is valid,
+  // and only applicants may read their own pass (T-22 widened the set).
+  const role = profile?.is_active === true ? profile.role : null;
+  const isApplicant = role === "student" || role === "faculty" || role === "hod";
+  const scopeOk = role === "admin" || (isApplicant && pass.application.student_id === user.id);
   if (!scopeOk) {
     // Same response as an unknown id — permission answers leak existence.
     return jsonError(404, "not_found", "Pass not found");

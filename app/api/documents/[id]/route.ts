@@ -57,11 +57,12 @@ export async function GET(
     .maybeSingle();
 
   // Authorization is evaluated from the profile row, not the token: a
-  // deactivated account keeps a valid JWT until it expires (migration 0032).
+  // deactivated account keeps a valid JWT until it expires (migration 0037).
   const role = profile?.is_active ? profile.role : null;
+  const isApplicant = role === "student" || role === "faculty" || role === "hod";
   const scopeOk =
     role === "admin" ||
-    (role === "student" && doc.application.student_id === user.id) ||
+    (isApplicant && doc.application.student_id === user.id) ||
     ((role === "faculty" || role === "hod") &&
       profile?.department_id === doc.application.department_id);
   if (!scopeOk) {

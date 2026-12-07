@@ -386,3 +386,25 @@ palette the institution does not want to ship.
 **Consequences** No route can go dark unless `.dark` is set programmatically, so the dark
 invalid-border fix (§29.9, 2.50:1 → 6.23:1) is dormant but correct if that changes. Any future
 "follow the system" request is a product decision to re-open here, not a bug fix.
+
+### D-028 — Residency is enforced continuously, and a correction retracts unused state · **Active** · 2026-12-05
+**Context** T-25 enforced the day-scholar/teaching-staff rule at submission only. An admin
+correcting a student to `hosteller` left already-approved applications and issued passes usable
+(KI-030). The status vocabulary has no `cancelled` value, and `ALTER TYPE … ADD VALUE` cannot be
+used in the same migration that writes it.
+**Decision** (1) One pure classifier, `private.eligibility_of(role, residency)`, is shared by
+submission, issuance and the gate through `private.applicant_eligibility(uid)`; user-facing copy is
+unchanged. (2) `fn_issue_pass` refuses an ineligible applicant, so a final approval rolls back
+rather than minting a dead pass. (3) `fn_gate_record` refuses an `exit` for an ineligible holder,
+revokes the pass on the spot, logs `revoked` and audits it; a `return` is never refused on
+eligibility. (4) An `AFTER UPDATE OF role, residency` trigger retracts state only on an
+eligible → ineligible transition: in-flight applications become `rejected` (unreached steps
+`cancelled`, no actor), and live passes **without a valid exit** are revoked; a pass already used
+for an exit stays live so the student can come back. (5) The retraction writes
+`application_closed`/`pass_revoked` notifications (CHECK extended) and `application.cancelled`/
+`pass.revoked` audit rows attributed to the acting admin.
+**Consequences** A correction takes effect immediately instead of waiting for the next gate scan.
+Reusing `rejected` avoids a same-migration enum write; the audit reason distinguishes it from an
+approver rejection. Passes used for an exit are deliberately left live — revoking them would block
+the return. The declared residency is still not verified against an institutional roster; that
+input gap remains KI-030.

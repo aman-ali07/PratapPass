@@ -100,6 +100,9 @@ export default async function ApproverQueuePage() {
       <AppHeader
         right={
           <div className="flex items-center gap-2">
+            <Button render={<Link href="/student/apply" />} variant="secondary" size="sm">
+              Request a gate pass
+            </Button>
             <Button render={<Link href="/approver/history" />} variant="secondary" size="sm">
               History
             </Button>

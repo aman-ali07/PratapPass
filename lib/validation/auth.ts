@@ -39,9 +39,18 @@ export const signInSchema = z.object({
   password: z.string().min(1, { error: "Enter your password." }),
 });
 
+/**
+ * Where the student lives decides whether the college gate pass applies (0032):
+ * day scholars may request one, hostellers go through their warden.
+ */
+export const residencySchema = z.enum(["day_scholar", "hosteller"], {
+  error: "Choose whether you are a day scholar or a hosteller.",
+});
+
 export const signUpSchema = z.object({
   fullName: fullNameSchema,
   rollNumber: rollNumberSchema,
+  residency: residencySchema,
   email: emailSchema,
   password: passwordSchema,
 });

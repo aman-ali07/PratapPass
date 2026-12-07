@@ -76,6 +76,7 @@ export async function signUpStudent(
   const parsed = signUpSchema.safeParse({
     fullName: String(formData.get("fullName") ?? ""),
     rollNumber: String(formData.get("rollNumber") ?? ""),
+    residency: String(formData.get("residency") ?? ""),
     email: String(formData.get("email") ?? ""),
     password: String(formData.get("password") ?? ""),
   });
@@ -108,7 +109,13 @@ export async function signUpStudent(
   const { data, error } = await supabase.auth.signUp({
     email: input.email,
     password: input.password,
-    options: { data: { full_name: input.fullName, roll_number: input.rollNumber } },
+    options: {
+      data: {
+        full_name: input.fullName,
+        roll_number: input.rollNumber,
+        residency: input.residency,
+      },
+    },
   });
 
   if (error) {

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const STUDENT = { email: "aarav.demo@pratappass.test", password: "DemoPassw0rd!" };
+const HOSTELLER = { email: "hosteller.demo@pratappass.test", password: "DemoPassw0rd!" };
 
 async function signIn(page: Page, email: string, password: string) {
   await page.goto("/login");
@@ -83,6 +84,7 @@ test("a new student can register and lands on their dashboard", async ({ page })
   await page.goto("/register");
   await page.getByLabel("Full name").fill("E2E Student");
   await page.getByLabel("Roll number").fill(rollNumber);
+  await page.getByLabel("Residency").selectOption("day_scholar");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill("E2EPassw0rd!");
   await page.getByRole("button", { name: "Create student account" }).click();
@@ -90,4 +92,30 @@ test("a new student can register and lands on their dashboard", async ({ page })
   // Local auth has confirmations disabled, so registration yields a session.
   await expect(page).toHaveURL(/\/student$/);
   await expect(page.getByRole("heading", { name: "My dashboard" })).toBeVisible();
+});
+
+test("a hosteller cannot request a gate pass", async ({ page }) => {
+  await signIn(page, HOSTELLER.email, HOSTELLER.password);
+
+  await expect(page).toHaveURL(/\/student$/);
+  await expect(
+    page.getByText("Hosteller students cannot request gate passes"),
+  ).toBeVisible();
+  // The dashboard does not offer an application button the server would refuse.
+  await expect(page.getByRole("link", { name: "New application" })).toHaveCount(0);
+
+  await page.goto("/student/apply");
+  await expect(
+    page.getByText("Gate passes are not available for your account."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Submit application" })).toHaveCount(0);
+});
+
+test("a teacher can request a gate pass from the approver portal", async ({ page }) => {
+  await signIn(page, "faculty.demo@pratappass.test", "DemoPassw0rd!");
+
+  await expect(page).toHaveURL(/\/approver\/requests$/);
+  await page.getByRole("link", { name: "Request a gate pass" }).click();
+  await expect(page).toHaveURL(/\/student\/apply$/);
+  await expect(page.getByRole("button", { name: "Submit application" })).toBeVisible();
 });

@@ -23,7 +23,7 @@ Identity is always `auth.uid()` → `public.profiles.id`. No request body, URL s
 client store is trusted for role, department, ownership, or account status. `get_user_role()` is the
 single role oracle used by RLS and by every workflow function.
 
-Account status is part of authorization, not just authentication: migration `0032` makes
+Account status is part of authorization, not just authentication: migration `0037` makes
 `get_user_role()` return `NULL` when `profiles.is_active = false`, so a JWT minted before a
 suspension stops authorizing on the next request instead of at token expiry.
 
@@ -185,7 +185,7 @@ decide applications, record gate events, and open the admin console until the ac
 Reproduced in `tests/authorization-matrix.test.ts` (suspended student read 41 applications;
 suspended faculty decided; suspended security recorded; suspended admin opened the console).
 
-**Fix (migration `0032_deactivated_accounts_denied.sql`):**
+**Fix (migration `0037_deactivated_accounts_denied.sql`):**
 
 - `get_user_role()` returns the role **only** while `is_active` is true, so every RLS policy and
   every function that derives the actor from it denies immediately. (The two own-row policies —
@@ -211,7 +211,7 @@ While fixing AUTH-01, three workflow guards and the admin predicate were found t
 
 A deactivated account (role `NULL`) would therefore have slipped past `fn_decide_application`,
 `fn_gate_record`, `fn_provide_info`, and had `is_admin()` return `NULL` to callers that assumed a
-boolean. Migration `0032` rewrites those functions with an explicit `v_role is null or …` and makes
+boolean. Migration `0037` rewrites those functions with an explicit `v_role is null or …` and makes
 `is_admin()` return `coalesce(…, false)`. This is a fail-closed change: a missing role can never be
 mistaken for permission.
 

@@ -13,6 +13,7 @@ import {
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
 import { REASON_LABELS, StatusBadge } from "@/components/student/status-badge";
+import { isApplicantRole } from "@/lib/auth/applicant";
 import { landingPathForRole } from "@/lib/auth/landing";
 import { formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -36,7 +37,7 @@ export default async function StudentPassesPage() {
     .eq("id", user.id)
     .maybeSingle();
   // Passes are the student surface; staff bounce to their own portal (KI-017).
-  if (profile?.role !== "student") {
+  if (!isApplicantRole(profile?.role)) {
     redirect(landingPathForRole(profile?.role));
   }
 
