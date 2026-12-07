@@ -1,5 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
+import { psql } from "../helpers";
+
 /**
  * Shared fixtures for the journey suite. Every account here is a seeded local
  * demo identity (supabase/seed.sql) — no production credential exists in this
@@ -21,6 +23,17 @@ export const ACCOUNTS = {
 /** Short unique tag so repeated runs never collide on unique columns. */
 export function uniqueSuffix(): string {
   return `${Date.now()}`.slice(-8);
+}
+
+/**
+ * Clear the ephemeral sign-in counters before a journey. The limiter itself is
+ * untouched and has dedicated coverage (`tests/rate-limit.integration.test.ts`);
+ * this only stops a suite that legitimately signs in more than ten times per
+ * account from tripping a counter left by an earlier run. `globalSetup` does
+ * this once, but a long run can consume a fresh 5-minute window mid-suite.
+ */
+export function clearRateLimits() {
+  psql("delete from public.rate_limit_buckets where bucket like 'auth:%'");
 }
 
 /**

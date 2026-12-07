@@ -33,22 +33,64 @@ $$;
 
 -- Recreate the private helper as an active-aware eligibility oracle. The
 -- existing 'no_profile' fallback stays: a deleted account has no row at all.
+--
+-- This migration must replay on a checkout that does not carry the unmerged
+-- residency workstream (no `private.eligibility_of`, no `profiles.residency`).
+-- PostgreSQL validates a SQL-language body at CREATE time, so a static call to
+-- that helper would make the file fail on a clean database. The delegation is
+-- therefore resolved dynamically: when the helper is present the result is
+-- exactly the same as calling it, and when it is absent the pre-residency rule
+-- is restored (a student is an applicant; every other active role is not).
 create or replace function private.applicant_eligibility(p_user_id uuid)
 returns text
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public
 as $$
-  select coalesce(
-    (select case
-              when not p.is_active then 'inactive'
-              else private.eligibility_of(p.role, p.residency)
-            end
-       from public.profiles p
-      where p.id = p_user_id),
-    'no_profile'
-  )
+declare
+  v_active boolean;
+  v_role   public.user_role;
+  v_result text;
+begin
+  select p.is_active, p.role into v_active, v_role
+    from public.profiles p
+   where p.id = p_user_id;
+
+  if not found then
+    return 'no_profile';
+  end if;
+
+  if not v_active then
+    return 'inactive';
+  end if;
+
+  if exists (
+       select 1
+         from pg_proc pr
+         join pg_namespace ns on ns.oid = pr.pronamespace
+        where ns.nspname = 'private'
+          and pr.proname = 'eligibility_of'
+     )
+     and exists (
+       select 1
+         from information_schema.columns c
+        where c.table_schema = 'public'
+          and c.table_name = 'profiles'
+          and c.column_name = 'residency'
+     )
+  then
+    execute
+      'select private.eligibility_of(p.role, p.residency)
+         from public.profiles p
+        where p.id = $1'
+      into v_result
+      using p_user_id;
+  end if;
+
+  return coalesce(v_result,
+                  case when v_role = 'student' then 'eligible' else 'not_applicant' end);
+end;
 $$;
 
 -- Fail closed when the role is NULL. `NULL = 'admin'` is NULL, and callers that

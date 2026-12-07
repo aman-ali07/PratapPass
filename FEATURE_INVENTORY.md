@@ -837,7 +837,7 @@ All admin pages call `requireAdmin(returnTo)` **inside the page**, not the layou
 | Page / component | `app/verify/page.tsx` |
 | Roles | Anonymous (link holder), `security`, `admin` (extra powers) |
 | Expected behaviour | Opening a pass's QR link shows **only** holder name, pass code, and validity window — never the reason, documents, or health data — plus a clear allow/deny verdict. |
-| Actual implementation | Reads `?token=` / `?code=`, Zod-validates, and calls `verifyGatePass` server-side. Renders a result card from `RESULT_UI` (valid, expired, revoked, already_exited, already_returned, invalid_token, staff_rejected) with title, label, detail, and badge variant. The PII-safe projection is enforced in `lib/gate/verify.ts`, not in the view. |
+| Actual implementation | Reads `?token=` / `?code=`, Zod-validates, and calls `verifyGatePass` server-side. Renders a result card from `RESULT_UI` (valid, not_yet_valid, expired, revoked, already_exited, already_returned, invalid_token, staff_rejected) with title, label, detail, and badge variant. The PII-safe projection is enforced in `lib/gate/verify.ts`, not in the view. |
 | Backend / API | `lib/gate/verify.ts` → `fn_verify_gate_pass` |
 | Database | `gate_passes`, `gate_pass_applications`, `profiles` (holder name/code only) |
 | Loading / Success / Error / Empty | Loading: RSC (global skeleton). Success: verdict card. Error: "Verification is temporarily unavailable — try again." + log. Empty: no probe → "Scan a pass" instructions |

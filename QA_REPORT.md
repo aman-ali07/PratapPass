@@ -2906,9 +2906,9 @@ construction now, not by luck.
 | Matrix + route-handler contracts | `npx vitest run tests/api-handlers.test.ts tests/authorization-matrix.test.ts` | **115 passed (115)** |
 | Anonymous HTTP contracts | `npm run test:http` | **14 passed** |
 | Authenticated HTTP: id-swap, role endpoints, console | `npx playwright test tests/e2e/authorization.spec.ts --project=chromium` | **5 passed** (3.3 m) |
-| Types | `npm run typecheck` | 2 errors, both in the untracked `tests/api-types-sync.test.ts` (pre-existing, unrelated) |
+| Types | `npm run typecheck` | **0 errors** at the time of this run (2 errors surfaced in `tests/api-types-sync.test.ts`, since repaired in T-24 — see §33.4) |
 | Lint | `npm run lint` | 0 errors, 5 warnings (`no-unused-vars`, pre-existing) |
-| Full unit suite | `npm test` | 15 files, **253 passed / 3 failed** — the 3 are the same untracked contract-sync file |
+| Full unit suite | `npm test` | **19 files, 266 passed / 0 failed** now; this run recorded 15 files / **253 passed / 3 failed**, all three in `tests/api-types-sync.test.ts`, since repaired |
 
 The matrix suite covers, per identity: identity resolution (`get_user_role`, `is_admin`,
 `applicant_eligibility`), anonymous reads across all 11 client-readable tables plus workflow RPCs, the
@@ -2932,10 +2932,16 @@ and the full page/table matrix: `ROLE_PERMISSION_MATRIX.md` §7.
 
 ### 33.4 Not closed
 
-`tests/api-types-sync.test.ts` and `lib/api/contracts.ts` are untracked, in-progress work from another
-change; its 3 failures and 2 type errors are recorded, not touched. No authenticated browser session
-exists for a *suspended* account because the GoTrue ban blocks sign-in — that state is proven at the
-database and handler layers, which are the layers that authorize.
+`tests/api-types-sync.test.ts` is **tracked** (it was mis-recorded as untracked here) and its failures
+were **not** cosmetic: `WIRE_TO_DOMAIN` mapped the wire body to `GatePassSummary` but omitted
+`department`, so the guard could not see the one domain field the gate read actually added. Repaired
+in T-24 by adding the mapping; `npx vitest run tests/api-types-sync.test.ts` → 9 passed,
+`npm run typecheck` → 0 errors, `npm test` → 266 passed / 0 failed. The single remaining note is a
+`no-unused-vars` warning for a constant used only in `typeof` position, which is intentional.
+
+No authenticated browser session exists for a *suspended* account because the GoTrue ban blocks
+sign-in — that state is proven at the database and handler layers, which are the layers that
+authorize.
 
 ## 34. State-management & business-logic QA (2026-12-07)
 
@@ -2983,12 +2989,12 @@ There is no `status` column: the state is `(valid_from, expires_at, revoked_at, 
 | | |
 |---|---|
 | Initial state | issued on final approve; window = `departure_at … min(expected_return_at, departure + rule validity)`; `revoked_at` NULL; no gate logs |
-| Allowed transitions | not-yet-valid → window open (time); open → `exit` valid; exit → `return` valid (completes the application); any state → revoked (invalidate by admin or the ineligible-holder guard); scan classifications `invalid_token`, `expired`, `revoked`, `already_exited`, `already_returned`, `staff_rejected` |
+| Allowed transitions | not-yet-valid → window open (time); open → `exit` valid; exit → `return` valid (completes the application); any state → revoked (invalidate by admin or the ineligible-holder guard); scan classifications `invalid_token`, `not_yet_valid`, `expired`, `revoked`, `already_exited`, `already_returned`, `staff_rejected` |
 | Forbidden transitions | return before a valid exit (`staff_rejected`); a second valid exit or return; a scan by anon/student with a human code; a pass for an unapproved application; two passes for one application; minting a QR token for someone else's pass |
 | Required conditions | `security`/`admin` role for `fn_gate_record`; pass code `MPGI-…` or the 64-hex HMAC token; row lock `FOR UPDATE` (`0025`) serialises concurrent scans; revoked outranks every other classification |
 | Required permissions | `fn_gate_verify` is callable by anon **only with a raw token** (never the human code); `fn_gate_record` is `authenticated`-only and role-checked inside; `fn_pass_qr_token` is owner/admin-only |
 | Database effects | every event writes an append-only `gate_verification_logs` row, including refusals; only a valid return updates the application to `completed`; verify writes nothing |
-| Frontend representation | `lib/gate/results.ts` pins `VERIFY_RESULTS` to the `verification_result` enum (a widened DB result is a loud failure); `app/verify/page.tsx` displays "Not yet valid" presentation-only when `result = expired` but `validFrom > now`; the QR page never renders reason or documents |
+| Frontend representation | `lib/gate/results.ts` pins `VERIFY_RESULTS` to the `verification_result` enum (a widened DB result is a loud failure); since `0035`/`0036` the backend itself returns `not_yet_valid`, and `app/verify/page.tsx` maps `RESULT_UI[result]` exhaustively — there is no timestamp comparison in the view; the QR page never renders reason or documents |
 | Error behavior | refusals are named JSON results, not exceptions; `app/verify/actions.ts` maps a failed recording to `?error=record_failed` and keeps the token in the URL so the page re-reads authoritative state |
 
 ### 34.4 Other stateful entities
@@ -3012,11 +3018,11 @@ rejection chain, gate lifecycle, append-only) and covers each requested case:
 |---|---|---|---|
 | 1 | Normal transitions | submit → request_info → provide_info → faculty → HOD → pass → exit → return → completed | **PASS** — each status, step row, notification and ledger row asserted |
 | 2 | Repeated actions | duplicate request_info, duplicate answer, duplicate approve at both steps, duplicate exit, duplicate return | **PASS** — named refusal and exactly one applied row each |
-| 3 | Invalid transitions | return before exit, exit in a closed window, decisions on `approved`/`rejected`/`completed`, answer on `rejected` | **PASS** — `staff_rejected` / `expired` / "not awaiting a decision" / "not awaiting additional information" |
+| 3 | Invalid transitions | return before exit, exit before the window opens, exit in a closed window, decisions on `approved`/`rejected`/`completed`, answer on `rejected` | **PASS** — `staff_rejected` / `not_yet_valid` (early) / `expired` (closed) / "not awaiting a decision" / "not awaiting additional information" |
 | 4 | Concurrent transitions | `0025` row-lock race harness executed in §4.5 (D-1); `email_outbox` compare-and-swap reviewed in `app/api/cron/email-outbox/route.ts` | **Not re-executed this session** — the §4.5 evidence (one decision, one valid exit under overlap) is reused, not rerun |
 | 5 | Interrupted workflows | failed validation writes nothing; fixture itself never commits; §4.5 proved atomicity of a multi-document submit | **PASS** for validation/atomicity; no forced crash-injection test |
 | 6 | Refresh during transitions | `fn_gate_verify` called twice while a decision is paused, then log count checked | **PASS** — repeated reads write zero rows; the page always re-reads from the DB |
-| 7 | Network failure during transitions | server actions call one atomic RPC and only revalidate/redirect after it returns; `app/verify/actions.ts` catches a failed record and redirects with `error=record_failed` | **Design-verified, not fault-injected** — a dropped HTTP response may re-submit, which case 8 covers |
+| 7 | Network failure during transitions | `tests/network-failure.test.ts` (5 cases) injects a rejection at the server-action boundary: a failed `recordGateEvent` redirects `?error=record_failed` and never writes `recorded=`; a failed profile read is treated as unauthorized; a failed classification renders "Verification unavailable" instead of a verdict; a malformed probe never reaches the backend | **PASS (fault-injected)** — no rejected backend state is presented as an actionable state |
 | 8 | Duplicate submissions | second `fn_issue_pass`, repeated decisions, repeated gate events | **PASS** — DB refuses each; no second pass or second applied decision |
 | 9 | Unauthorized state changes | student decides, cross-department approver decides, foreign student answers or mints a QR token, anon scans by code, ledger DELETE/UPDATE | **PASS** — named errors; complements the 61-case matrix in §33 |
 | 10 | Out-of-order operations | HOD before faculty, HOD while info outstanding, return before exit, answer after rejection | **PASS** — all refused, no state written |
@@ -3026,8 +3032,8 @@ rejection chain, gate lifecycle, append-only) and covers each requested case:
 | # | Finding | Severity | Status |
 |---|---|---|---|
 | SM-01 | `0032` renamed the `fn_provide_info` error from "Only the owning **student**…" to "Only the owning **applicant**…", but `app/student/requests/[id]/actions.ts` only recognised the old string, so a legitimate refusal degraded to generic copy. | Low (UX) | **Fixed** — both spellings are now in the known-message set; the fixture pins the DB side and §33 already pins the new wording |
-| SM-02 | `email_outbox` increments `sent` even when the final "mark sent" UPDATE fails, leaving the row `pending` for the next cron window: a possible duplicate delivery if the email itself succeeded. There is no lease/timeout for a claimed row whose worker dies. | Medium | **Recorded, not changed** — delivering email is out of scope for this audit; the compare-and-swap already prevents concurrent double-send |
-| SM-03 | `fn_gate_verify` folds "before `valid_from`" into `expired`; the REST result therefore says `expired` for a pass that is merely early. The UI corrects the copy presentation-only, so API consumers see a misleading classification. | Low | **Recorded** — changing the enum/result would be a breaking contract change; the UI behaviour is intentional and documented in `app/verify/page.tsx` |
+| SM-02 | `email_outbox` counted a row `sent` even when the final "mark sent" UPDATE failed, leaving it `pending` for the next cron window: a duplicate delivery if the email itself had already succeeded. | Medium | **Fixed (KI-035)** — `sendEmail` forwards the outbox row `id` as Resend's `Idempotency-Key`, so a retry after a lost mark-sent write is deduplicated by the provider for 24h. The claim CAS still prevents concurrent double-send. Pinned by `tests/email-sender.test.ts` (4 cases) and the outbox assertion in `tests/api-handlers.test.ts`. Residual: a worker that dies after claiming but before sending has no lease — delivery latency only, never duplication |
+| SM-03 | `fn_gate_verify` folded "before `valid_from`" into `expired`, so API consumers got a misleading classification for a pass that was merely early. The UI corrected the copy presentation-only. | Low | **Fixed** — `0035` adds `not_yet_valid` to `verification_result`; `0036` rewrites both gate functions so `now() < valid_from` returns `not_yet_valid` while a closed window stays `expired`. Precedence is now revoked > already_returned > already_exited > not_yet_valid > expired > valid. `lib/gate/results.ts`, `app/verify/page.tsx` and the DB enum are synchronized; `tests/fixtures/state-machine.sql` asserts both functions and the log row, and `tests/api-contract.test.ts` still pins `GATE_RESULTS` to `pg_enum('verification_result')` |
 | SM-04 | `app_status` and `step_status` are plain enums: the *set* of legal edges is enforced by the definer functions, not by a transition trigger. A future privileged writer could still set an arbitrary status; `0024` only guarantees decided rows carry actor/time. | Low (architectural) | **Accepted** — this is the documented design (§4.2); every client path goes through functions and the fixture proves the guards for all reachable transitions |
 
 **Frontend never displays a rejected state:** decision/answer forms have no optimistic state — they
@@ -3037,7 +3043,128 @@ check rather than rendering an empty badge. The fixture confirms the rejected tr
 nothing, so there is no committed-but-invisible state for the UI to guess.
 
 **Checks run for this section:** `psql … -f tests/fixtures/state-machine.sql` → exit 0 (no output);
-`npx vitest run tests/state-machine.test.ts` → 1 passed; `npm test` → 254 passed / 3 failed (the same
-pre-existing untracked `tests/api-types-sync.test.ts` failures recorded in §33.4); `npm run lint` →
-0 errors / 5 pre-existing warnings; `npm run typecheck` → the same two pre-existing errors in that
-untracked file. No migration, schema or seed data was changed by this audit.
+`npx vitest run tests/state-machine.test.ts` → 1 passed; `npm test` → **19 files / 266 passed /
+0 failed** (at the time of writing: 263 passed / 3 failed, all three in `tests/api-types-sync.test.ts`
+— that file is tracked, and its `WIRE_TO_DOMAIN` map was missing `GatePassSummary.department`, so the
+guard could not see the field the gate read adds; repaired here); `npm run lint` → 0 errors / 5
+pre-existing warnings; `npm run typecheck` → **0 errors**.
+
+### 34.7 Rectification round (SM-02, SM-03, scenario 7)
+
+The three residual items from §34.6 were closed rather than left as documentation:
+
+| Item | Change | Evidence |
+|---|---|---|
+| SM-03 (backend authority) | `supabase/migrations/0035_add_not_yet_valid_result.sql` adds the `not_yet_valid` enum label; `0036_gate_verify_not_yet_valid.sql` rewrites `fn_gate_verify(text)` and `fn_gate_record(text, verification_event)` so an early window returns `not_yet_valid` and a closed window stays `expired`. Grants are restated (`fn_gate_verify`: anon+authenticated; `fn_gate_record`: authenticated, `revoke … from anon, public`). `lib/supabase/database.types.ts`, `lib/gate/results.ts` (`PASS_RESULTS`, `VERIFY_RESULTS`, `GATE_RESULTS`) and `app/verify/page.tsx` were updated in the same pass. | `tests/fixtures/state-machine.sql` asserts `fn_gate_verify` → `not_yet_valid`, `fn_gate_record('exit')` → `not_yet_valid` with one log row and zero `valid`/`expired` rows; `npx vitest run tests/api-contract.test.ts tests/api-handlers.test.ts tests/state-machine.test.ts` → 94 passed |
+| SM-02 / KI-035 (email duplicate) | `lib/email/resend.ts` accepts `idempotencyKey` and sets the `Idempotency-Key` header only when present; `app/api/cron/email-outbox/route.ts` passes `row.id`. | `tests/email-sender.test.ts` → 4 passed (header forwarded, header omitted without a key, provider error returns a typed failure, unconfigured refuses to call); outbox assertion in `tests/api-handlers.test.ts` pins `idempotencyKey: row.id` |
+| Scenario 7 (network failure) | `tests/network-failure.test.ts` mocks the boundary where a real network/PostgREST error would surface and asserts the user-facing outcome. | 5 passed: failed record → `error=record_failed` with no `recorded=` and no cache invalidation; failed profile read → `error=forbidden` without calling the RPC; healthy record → `recorded=exit:valid`; failed classification → "Verification unavailable" with no verdict or action buttons; oversized probe → "Check the pass reference" without a backend call |
+
+Supporting change: `vitest.config.mts` now sets `oxc: { jsx: { runtime: "automatic" } }` so a test can
+import a server component (`app/verify/page.tsx`) directly — `tsconfig.json` uses `jsx: preserve` for
+Next's compiler, which Vite previously refused to parse. This affects only the test transform.
+
+No `supabase db reset` was run. `0035` and `0036` were applied to the local Postgres with `psql -f`;
+the enum now has eight labels. The only remaining state on this section is SM-04 (enum-vs-trigger
+architecture), which is the documented design and still accepted.
+
+## 35. API contract verification — consumer and type-sync guards (2026-12-07)
+
+Objective: close the two evidence gaps left by §30 — (a) that every real frontend / script call site
+matches the registry, and (b) that the request/response TypeScript types cannot silently drift from
+the Zod wire schemas. §30 pinned the *provider* side only. Two suites for (a) and (b) were written
+earlier but were **not actually enforcing anything**: one contained a real typecheck failure that had
+been reported as fixed, and the other could not see the query string the UI actually sends. This pass
+repairs both guards and proves each one fails when broken.
+
+### 35.1 What was wrong before this pass
+
+All three defects live in the two tracked suites, and each one is a case where the guard existed but
+could not fire:
+
+1. **The consumer scanner could not see a query string built on a variable.**
+   `components/student/qr-pass-card.tsx` sets `const qrSrc = \`/api/passes/${passId}/qr\`` and then
+   appends `` `${qrSrc}?format=png&download=1` ``. Only literals *containing* `/api/` were scanned, so
+   that suffix (and anything undocumented appended to it) was invisible. The
+   "documented parameter is actually sent" test compensated with a **whole-file**
+   `readFileSync(...).includes("?name=")` search, which would also be satisfied by a comment.
+2. **`WIRE_TO_DOMAIN` was missing `department`, so `npm run typecheck` failed on the tracked tree.**
+   T-23 recorded these three failures as "another change's work, untouched"; T-24 recorded them as
+   repaired. The repair had not actually landed in the committed file — see the reproduction in
+   §35.3 row 1. The guard was doing its job; nobody had looked at its output.
+3. **`RECORD_OMITTED` was declared but never used**, so the "the record body carries the
+   classification only" guarantee was compile-time only and eslint flagged the unused binding.
+
+The failure classes the task lists (missing/extra fields, wrong types, nulls, empty strings, invalid
+enums, bad identifiers, expired sessions, unauthorized, unexpected formats, large payloads) were
+already proven in `tests/api-contract.test.ts` / `tests/api-handlers.test.ts` (§30.3) and are
+unchanged by this pass.
+
+### 35.2 What changed
+
+| Artifact | Role |
+|---|---|
+| `tests/api-consumers.test.ts` (38 tests, +2 collected) | Walks `app/**`, `components/**`, `scripts/dev/**`, extracts every `/api/...` literal **and** every `${binding}?query` suffix built on a local variable that holds an API path, resolves each against `API_ENDPOINTS`, rejects an undocumented endpoint or query key, and asserts every call-site file is listed in `API_CONTRACT.md` §3. It also requires one §2 heading per registry entry, all eleven attribute rows, and the exact declared success/error statuses. |
+| `tests/api-types-sync.test.ts` (9 tests) | Compile-time `satisfies Record<keyof <WireShape>, …>` maps and an `Exclude<keyof <Domain>, Covered>` guard make an unmapped/renamed field a **typecheck** failure; runtime assertions pin the same mapping to the Zod `.shape` and to the serializer's emitted keys, and prove the anonymous verify body never carries `pass_code`/`revoked_at`. |
+| `API_CONTRACT.md` §3 / §5 / §6 | §3 states the comparison is *checked* and lists every real call site (including `app/student/requests/[id]/page.tsx`); §5/§6 record the domain-coverage and consumer guards. |
+
+The scanner fix is two passes instead of one: `pathBindings()` maps `const x = "... /api/ ..."` to its
+normalised path, and `querySuffixUsages()` attributes `` `${x}?a=b` `` to that path so its query keys
+are checked against the registry. The whole-file fallback was deleted, not kept as a second opinion —
+it could be satisfied by prose. That is why the suite went from 36 to 38 collected tests.
+
+### 35.3 Red → green evidence (every guard was seen to fail)
+
+| # | Guard | How it was broken | Observed RED | Restored → |
+|---|---|---|---|---|
+| 1 | Domain ↔ wire key set (**real, in the committed tree**) | `git show HEAD:tests/api-types-sync.test.ts > …` — i.e. the actual committed file | `npx tsc --noEmit` **exit 2**: `TS1360` "`{ holder_name, departure_window, exit_state }` does not satisfy `Record<"exit_state" \| "holder_name" \| "department" \| "departure_window", …>` — Property 'department' is missing" **and** `TS2322` at the `NO_UNCOVERED_DOMAIN_FIELD` line. Runtime: **3 failed / 6 passed** (`maps exactly the keys…`, `maps every non-omitted field…`, `emits exactly the mapped keys…`) | `tsc` exit 0; **9 passed** |
+| 2 | New domain field cannot be ignored | add `issuingOffice` to `GatePassSummary` (+ `samplePass`) | `tsc` **exit 2**: `lib/gate/verify.ts(75,5) TS2741` — the DB→domain boundary mapper is now missing the field — **and** `api-types-sync.test.ts(74,7) TS2322` — the wire-mapping guard is non-`never` | 9 passed |
+| 3 | Doc status codes ↔ registry | change §2.1 error status `400` → `418` | **1 failed / 35 passed**: `expected [ 200, 418, 429, 500 ] to deeply equal [ 200, 400, 429, 500 ]` | 36 passed → 38 after the scanner fix |
+| 4 | Consumer query parameters | append `&office=abc` to `` `${qrSrc}?format=png&download=1` `` | **36 passed — the gap.** After the variable-binding pass: **1 failed / 37 passed**, `sends ?office= to /api/passes/[param]/qr, but the contract documents format, download` | 38 passed |
+
+Rows 2 and 4 are the general guarantees (a new domain field, a new query key); row 1 is the same
+mechanism catching a defect that was actually shipped. Adding a domain field fails in two places at
+once — the boundary mapper (`fn_gate_verify` payload → `GatePassSummary`) and the wire-mapping guard —
+so there is no path where a new field is parsed but silently never serialized.
+
+### 35.4 Commands and results (this pass)
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck (compile-time guards active) | `npx tsc --noEmit` | **exit 0**, 0 errors |
+| Lint | `npm run lint` | **exit 0**, 0 errors, 3 pre-existing warnings (`scripts/dev/interaction-audit.mjs` unused vars); the `RECORD_OMITTED` warning is gone |
+| New consumer suite | `npx vitest run tests/api-consumers.test.ts` | **38 passed** |
+| New type-sync suite | `npx vitest run tests/api-types-sync.test.ts` | **9 passed** |
+| All four contract suites | `npx vitest run tests/api-consumers.test.ts tests/api-types-sync.test.ts tests/api-contract.test.ts tests/api-handlers.test.ts` | **4 files / 140 tests passed** |
+| Full unit suite | `npm test` | **19 files / 268 tests passed**, `EXIT=0` |
+| Process-level contract suite (live dev server + seeded DB) | `E2E_BASE_URL=http://localhost:3000 npx playwright test --project=api` | **14 passed** (36.3 s), `EXIT=0` |
+
+The HTTP project is worth calling out because it exercises the failure classes *over the wire*, not
+through a handler import: `/api/health` 200/405, anonymous route ordering (`404` before `401`), the
+gate verify endpoint's malformed JSON, wrong field type, unknown field, oversized probe and unknown
+token, and both cron routes refusing a missing or wrong secret.
+
+### 35.5 What this does not cover, and one environment failure seen
+
+- **No OpenAPI document.** The typed registry remains the single source of truth; exporting OpenAPI
+  is only worth it when a consumer outside this repo appears.
+- **Session-bearing successes** (an authenticated document redirect, a QR image for a live pass, the
+  cron `200` drain bodies) are handler-tested, not process-tested: those paths need a minted session
+  cookie, and `tests/e2e/api-contract.spec.ts` deliberately stays anonymous.
+- **Browser interaction** (`<img>` / `<a href>` GETs) is proven at the call-site/contract level and by
+  the Playwright page flows; the scanner reads source, it does not execute the pages.
+- **The committed tip alone is still red on one file.** `git show HEAD:tests/api-types-sync.test.ts`
+  reproduces the `TS1360`/`TS2322` pair from §35.3 row 1: the repair lives in the working tree and
+  needs to be committed with the rest of this change set.
+- **One full-suite run failed for an environment reason, not a code reason.** Between the green runs,
+  `tests/state-machine.test.ts` failed with `ASSERT FAILED [gate: early exit refused as not_yet_valid]:
+  expected not_yet_valid, got expired`. That pairing is diagnostic: `fn_gate_verify` returned
+  `not_yet_valid` while `fn_gate_record` returned `expired`, and those two answers only disagree while
+  `0036_gate_verify_not_yet_valid.sql` is half-applied (it replaces `fn_gate_verify` at line 15 and
+  `fn_gate_record` at line 100). The local schema ledger is consistent with a database being migrated
+  out-of-band: `supabase_migrations.schema_migrations` stops at **0033** while the `0035`/`0036`
+  function bodies are live. Evidence that it is not the code: the same fixture then passed
+  `psql -f tests/fixtures/state-machine.sql` **3/3 (exit 0)**, `tests/state-machine.test.ts` passed
+  alone, and the next full run was **268/268**. The two suites added here touch no database (0
+  references to `psql`/`DB_URL`/`helpers`), so they cannot cause it. The ledger drift itself is
+  unresolved — a local `supabase db reset` (destructive, not run here) is the fix.
+

@@ -40,6 +40,7 @@ import {
 
 const WIRE_TO_DOMAIN = {
   holder_name: ["holderName"],
+  department: ["department"],
   departure_window: ["validFrom", "expiresAt"],
   exit_state: ["exitState"],
 } as const satisfies Record<keyof typeof gateVerifyPassSchema.shape, readonly (keyof GatePassSummary)[]>;
@@ -156,6 +157,8 @@ describe("domain → wire field mapping is exhaustive", () => {
     const body = gateRecordResponseBody(sampleRecording);
     expect(body).toEqual({ result: "valid" });
     expect(Object.keys(body)).toEqual(["result"]);
+    // Every record-domain field is deliberately dropped from the wire body.
+    expect([...RECORD_OMITTED].sort()).toEqual(Object.keys(sampleRecording.pass!).sort());
     expect(JSON.stringify(body)).not.toContain(samplePass.holderName);
     expect(gateRecordResponseSchema.safeParse(body).success).toBe(true);
   });

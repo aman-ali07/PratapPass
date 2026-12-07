@@ -99,7 +99,8 @@ Steps 1–4 never touch user data, which is why the handler tests assert
 | **Database effects** | `fn_gate_verify` — read-only classification over `gate_passes` / `gate_verification_logs`; `fn_rate_limit_hit` — upserts one `rate_limit_buckets` row. **Writes no `gate_verification_logs` row**: an anonymous scan has no actor to attribute (D-018) |
 
 Notes: every response is `Cache-Control: no-store`. `VERIFY_RESULTS` is
-`valid | expired | revoked | already_exited | already_returned`; `invalid_token` is the fourth state
+`valid | not_yet_valid | expired | revoked | already_exited | already_returned`; `invalid_token` is the
+fourth state
 and is modelled separately because it carries no pass. `staff_rejected` is **not** producible here —
 only `fn_gate_record` writes it.
 

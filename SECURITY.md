@@ -132,8 +132,9 @@ Residual, documented rather than fixed:
   stores only its **SHA-256** digest + `expires_at` in `gate_passes`; the QR encodes
   `{SITE}/verify?token=<raw>` (D-015). The raw token is re-derived only inside the DB
   (`fn_pass_qr_token`, D-017).
-- `/verify` and `/api/gate/verify` are **read-only** classification: `valid | expired | revoked |
-  already_exited | already_returned | invalid_token`. Anonymous callers may present the 256-bit raw
+- `/verify` and `/api/gate/verify` are **read-only** classification: `valid | not_yet_valid | expired |
+  revoked | already_exited | already_returned | invalid_token`. Anonymous callers may present the
+  256-bit raw
   token only; `MPGI-*` pass codes are 24-bit and are accepted only for signed-in security/admin
   (D-018). Read-only verification writes no log rows — `gate_verification_logs.gate_user_id` is
   NOT NULL, so an anonymous scan has no identity to bind.

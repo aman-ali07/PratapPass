@@ -15,6 +15,15 @@ import { expect, test, type Page } from "@playwright/test";
  * route handlers under `/api`.
  */
 
+/**
+ * This spec drives more distinct routes than the per-role flow specs, so on a
+ * cold dev server it pays several Turbopack compiles (60-90s each observed on
+ * this filesystem). Raise the budget rather than let a compile look like an
+ * authorization failure; a warm server finishes well inside the defaults.
+ */
+test.describe.configure({ timeout: 600_000 });
+test.use({ navigationTimeout: 180_000, actionTimeout: 60_000 });
+
 const DEMO_PASSWORD = "DemoPassw0rd!";
 const STUDENT_A = { email: "aarav.demo@pratappass.test", home: "/student" };
 const STUDENT_B = { email: "isha.demo@pratappass.test", home: "/student" };

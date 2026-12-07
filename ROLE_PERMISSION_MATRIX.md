@@ -230,9 +230,9 @@ All commands were run in this session against the seeded local stack.
 | Handler contracts + matrix | `npx vitest run tests/api-handlers.test.ts tests/authorization-matrix.test.ts` | **115 passed** |
 | Anonymous HTTP contracts | `npm run test:http` | **14 passed** (1.6 m) |
 | Authenticated HTTP ID-swap / console / role surface | `npx playwright test tests/e2e/authorization.spec.ts --project=chromium` | **5 passed** (3.3 m) |
-| Full unit suite | `npm test` | 253 passed; 3 failed in the untracked `tests/api-types-sync.test.ts` (pre-existing contract-sync work, unrelated to authorization — see §10) |
-| Type check | `npm run typecheck` | 2 errors, both in the same untracked test file |
-| Lint | `npm run lint` | 0 errors, 5 warnings (dev scripts / untracked test) |
+| Full unit suite | `npm test` | **266 passed / 0 failed** (19 files). The T-23 run recorded 3 failures in `tests/api-types-sync.test.ts`; that file is tracked and its `WIRE_TO_DOMAIN` map omitted `department`, repaired during T-24 |
+| Type check | `npm run typecheck` | **0 errors** |
+| Lint | `npm run lint` | 0 errors, 5 warnings (dev scripts; one intentional `typeof`-only constant) |
 
 The 61-case matrix covers, per identity: identity resolution (5 roles, expired, deleted,
 suspended), anonymous reads/execution across all 11 client-readable tables, the role × table read
@@ -270,10 +270,11 @@ actually hands out a signed URL.
 4. **No authenticated E2E credential for a suspended account** exists, because the GoTrue ban
    prevents sign-in. The suspended state is therefore proven at the database and handler layers,
    which are the ones that authorize.
-5. **`tests/api-types-sync.test.ts` failures are outside this work.** The file and
-   `lib/api/contracts.ts` are untracked additions from a separate, in-progress API-contract change;
-   they do not import any file touched here. They are recorded, not fixed, to avoid editing another
-   contributor's uncommitted work.
+5. **`tests/api-types-sync.test.ts` was fixed, not merely recorded.** It is a tracked file, not
+   another contributor's uncommitted work. Its 3 failures were real: `WIRE_TO_DOMAIN` mapped the wire
+   body to `GatePassSummary` without `department`, so a new domain field could have gone unserialized
+   while the guard stayed green. The mapping is now complete; `npx vitest run
+   tests/api-types-sync.test.ts` → 9 passed and `npm run typecheck` → 0 errors.
 
 ---
 

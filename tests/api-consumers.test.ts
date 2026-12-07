@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -89,6 +89,46 @@ function endpointFor(path: string): ApiEndpointContract | undefined {
   });
 }
 
+/**
+ * Local variables that hold an API path, e.g.
+ * `const qrSrc = \`/api/passes/${passId}/qr\`` → `qrSrc: "/api/passes/[param]/qr"`.
+ * A query suffix (`${qrSrc}?format=png`) is built on such a binding, not on a
+ * literal that contains `/api/`, so it needs this second pass.
+ */
+function pathBindings(source: string): Map<string, { path: string; queryKeys: string[] }> {
+  const bindings = new Map<string, { path: string; queryKeys: string[] }>();
+  for (const match of source.matchAll(
+    /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*[`"']([^`"'\n]*\/api\/[^`"'\n]*)[`"']/g,
+  )) {
+    bindings.set(match[1]!, normalise(match[2]!));
+  }
+  return bindings;
+}
+
+/** Every `${binding}?query` suffix that adds parameters to a bound API path. */
+function querySuffixUsages(
+  file: string,
+  source: string,
+  bindings: Map<string, { path: string; queryKeys: string[] }>,
+): Usage[] {
+  const usages: Usage[] = [];
+  for (const match of source.matchAll(/[`"]\$\{([A-Za-z_$][\w$]*)\}\?([^`"\n]+)[`"]/g)) {
+    const base = bindings.get(match[1]!);
+    if (!base) continue;
+    const queryKeys = match[2]!
+      .split("&")
+      .map((pair) => pair.split("=")[0]?.trim())
+      .filter((key): key is string => Boolean(key));
+    usages.push({
+      file: relative(ROOT, file),
+      reference: `${match[1]}?${match[2]}`,
+      path: base.path,
+      queryKeys,
+    });
+  }
+  return usages;
+}
+
 /** Every `/api/...` string or template literal in one file. */
 function usagesIn(file: string): Usage[] {
   const source = stripComments(readFileSync(file, "utf8"));
@@ -101,6 +141,7 @@ function usagesIn(file: string): Usage[] {
     if (!/^\/api\/[^/]/.test(path)) continue;
     usages.push({ file: relative(ROOT, file), reference, path, queryKeys });
   }
+  usages.push(...querySuffixUsages(file, source, pathBindings(source)));
   return usages;
 }
 
@@ -168,16 +209,9 @@ describe("documented query parameters are the ones consumers actually send", () 
       ),
   )("%s documents ?%s and a consumer sends it", (endpointId, name) => {
     const endpoint = API_ENDPOINTS[endpointId as keyof typeof API_ENDPOINTS];
-    const usedSomewhere = allUsages.some((usage) => {
-      if (endpointFor(usage.path) !== endpoint) return false;
-      return (
-        usage.queryKeys.includes(name) ||
-        // `${qrSrc}?format=png` builds the query against a variable that holds
-        // the path, so a file-level scan is the honest attribution there.
-        readFileSync(join(ROOT, usage.file), "utf8").includes(`?${name}=`) ||
-        readFileSync(join(ROOT, usage.file), "utf8").includes(`&${name}=`)
-      );
-    });
+    const usedSomewhere = allUsages.some(
+      (usage) => endpointFor(usage.path) === endpoint && usage.queryKeys.includes(name),
+    );
     expect(usedSomewhere, `nothing sends ?${name}= to ${endpoint.path}`).toBe(true);
   });
 
