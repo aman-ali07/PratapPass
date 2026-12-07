@@ -3130,7 +3130,7 @@ so there is no path where a new field is parsed but silently never serialized.
 
 | Check | Command | Result |
 |---|---|---|
-| Typecheck (compile-time guards active) | `npx tsc --noEmit` | **exit 0**, 0 errors |
+| Typecheck (compile-time guards active) | `npm run typecheck` → pinned `tsc --noEmit` **5.9.3** | **exit 0**, 0 errors |
 | Lint | `npm run lint` | **exit 0**, 0 errors, 3 pre-existing warnings (`scripts/dev/interaction-audit.mjs` unused vars); the `RECORD_OMITTED` warning is gone |
 | New consumer suite | `npx vitest run tests/api-consumers.test.ts` | **38 passed** |
 | New type-sync suite | `npx vitest run tests/api-types-sync.test.ts` | **9 passed** |
@@ -3152,9 +3152,15 @@ token, and both cron routes refusing a missing or wrong secret.
   cookie, and `tests/e2e/api-contract.spec.ts` deliberately stays anonymous.
 - **Browser interaction** (`<img>` / `<a href>` GETs) is proven at the call-site/contract level and by
   the Playwright page flows; the scanner reads source, it does not execute the pages.
-- **The committed tip alone is still red on one file.** `git show HEAD:tests/api-types-sync.test.ts`
-  reproduces the `TS1360`/`TS2322` pair from §35.3 row 1: the repair lives in the working tree and
-  needs to be committed with the rest of this change set.
+- **The repair is committed, so `HEAD` is green.** The defect described in §35.3 row 1 was real in the
+  previous tip; it is now fixed in `2c55d63` (`git show HEAD:tests/api-types-sync.test.ts` contains
+  `department: ["department"]` and `npm run typecheck` exits 0). The guard therefore protects the
+  committed tree, not just a working copy.
+- **`npx tsc` is not the project's compiler on every machine.** `package.json` pins `typescript@^5`
+  (lockfile: **5.9.3**), and the scripts use that binary. A globally installed TypeScript 7 shim on
+  `PATH` makes bare `npx tsc` resolve 7.0.2 instead, which enables unresolved side-effect imports by
+  default and reports `app/layout.tsx(3,8): TS2882 ... './globals.css'` — a compiler-default change,
+  not a repo defect (`npm run typecheck` and `npx --no-install tsc` both exit 0). Use the npm script.
 - **One full-suite run failed for an environment reason, not a code reason.** Between the green runs,
   `tests/state-machine.test.ts` failed with `ASSERT FAILED [gate: early exit refused as not_yet_valid]:
   expected not_yet_valid, got expired`. That pairing is diagnostic: `fn_gate_verify` returned

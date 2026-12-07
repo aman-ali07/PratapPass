@@ -272,13 +272,15 @@ test("a rule edit round-trips, is audited, and the analytics/document consoles r
     page.getByRole("heading", { name: "Personal · Computer Science & Engineering (CSE)" }),
   ).toBeVisible();
 
-  await page.getByLabel("Pass validity (hours)").fill("9");
+  const validity = page.getByLabel("Pass validity (hours)");
+  await validity.fill("9");
+  await expect(validity).toHaveValue("9");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Rule updated." })).toBeVisible();
   // The action re-renders the detail page; a hard reload proves the value is
   // stored, not just held in the form's local state.
   await page.reload();
-  await expect(page.getByLabel("Pass validity (hours)")).toHaveValue("9");
+  await expect(validity).toHaveValue("9");
 
   await page.goto("/admin/rules");
   const editedOverride = page
@@ -287,10 +289,19 @@ test("a rule edit round-trips, is audited, and the analytics/document consoles r
     .filter({ hasText: "Personal" });
   await expect(editedOverride).toContainText("9 h");
   await editedOverride.getByRole("link", { name: "Edit" }).click();
+  // Wait for the edit route to commit before typing: a value typed into the
+  // previous document is lost when the streamed form replaces it.
+  await expect(
+    page.getByRole("heading", { name: "Personal · Computer Science & Engineering (CSE)" }),
+  ).toBeVisible();
+  await expect(validity).toHaveValue("9");
 
-  await page.getByLabel("Pass validity (hours)").fill("12");
+  await validity.fill("12");
+  await expect(validity).toHaveValue("12");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Rule updated." })).toBeVisible();
+  await page.reload();
+  await expect(validity).toHaveValue("12");
   await page.goto("/admin/rules");
   await expect(
     page.getByRole("row").filter({ hasText: "CSE" }).filter({ hasText: "Personal" }),
