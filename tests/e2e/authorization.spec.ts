@@ -37,6 +37,9 @@ const CSE_APPLICATION = "00000000-0000-0000-0000-000000002001";
 const CSE_DOCUMENT = "881479c4-978c-49b4-870b-0250d56a817d";
 const CSE_PASS = "00000000-0000-0000-0000-000000002103";
 const CSE_PASS_CODE = "MPGI-100F0A";
+// Student B's ECE application: a foreign-department row for the CSE faculty
+// member below, so reading it is a cross-tenant attempt, not a missing record.
+const ECE_APPLICATION = "00000000-0000-0000-0000-000000002002";
 
 /** Console body text that only the admin page renders — proves no data leak. */
 const ADMIN_ONLY_COPY = "Provision student and staff accounts";
@@ -144,7 +147,9 @@ test("student B cannot read student A's document, application, or pass by id", a
   expect(await raw.text()).not.toContain(ADMIN_ONLY_COPY);
 });
 
-test("faculty reaches the approver portal only", async ({ page }) => {
+test("faculty keeps the approver portal, never the console, and reads no foreign case", async ({
+  page,
+}) => {
   await signIn(page, FACULTY.email);
 
   const gate = await page.request.post("/api/gate/record", {
@@ -154,8 +159,16 @@ test("faculty reaches the approver portal only", async ({ page }) => {
 
   await page.goto("/admin/users");
   await expect(page).toHaveURL(/\/approver\/requests/);
+
+  // T-25 lets faculty and HOD file their own requests, so `/student` now renders
+  // their own (empty) applicant dashboard instead of bouncing them away. What
+  // must not happen is another department's case appearing under it.
   await page.goto("/student");
-  await expect(page).toHaveURL(/\/approver\/requests/);
+  await expect(page.getByRole("heading", { name: "My dashboard" })).toBeVisible();
+  expect(await page.content()).not.toContain(ADMIN_ONLY_COPY);
+
+  await page.goto(`/student/requests/${ECE_APPLICATION}`);
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
 });
 
 test("security has no case-file or console access; admin keeps both", async ({

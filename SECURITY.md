@@ -1,6 +1,6 @@
 # SECURITY — PratapPass
 
-Status: **implemented and verified locally** (T-02 → T-22, plus the backend audit). Cloud
+Status: **implemented and verified locally** (T-02 → T-26, plus the backend audit). Cloud
 deployment and production secrets are still pending (`KNOWN_ISSUES.md` KI-002); abuse controls are
 implemented (rate limiting, §5.1) but have not been exercised under real traffic.
 

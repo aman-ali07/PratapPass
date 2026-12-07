@@ -91,6 +91,10 @@ The cost is **high coupling to Postgres** and **business logic split across two 
 | Tests | `tests/*.test.ts` | 5 files, 35 tests |
 | Manual smoke scripts | `scripts/dev/*.mjs` | 16 scripts (not automated) |
 
+> **This inventory stops at migration `0028` and 35 tests** — the state during the 2026-12-03/04
+> audits. Later work added migrations `0029`–`0033` and `0035`–`0037` (36 files), 7 E2E specs and a
+> 20-file / 274-test suite; current figures are in §33, §34 and `TASKS.md`.
+
 Source size: **10,168 lines** across `app/`, `components/`, `lib/`, `middleware.ts`.
 
 ---
@@ -478,6 +482,11 @@ This is the strongest part of the codebase.
 ## 10. Tests and test infrastructure
 
 ### 10.1 What exists
+
+> **Dated snapshot (`83ff6c7`, 2026-12-03).** The table and counts below describe the suite as it
+> stood during this first audit. The suite has since grown to 20 files / 274 tests, CI now runs the
+> whole gate on every push (`.github/workflows/ci.yml`), and E2E specs exist — so findings T-1, T-2
+> and T-5 are closed. Current numbers live in §33 and §34; treat this section as the baseline it was.
 
 | File | Focus | Tests |
 |---|---|---|
@@ -2905,10 +2914,29 @@ construction now, not by luck.
 | DB authorization matrix (61 cases) | `npx vitest run tests/authorization-matrix.test.ts` | **61 passed (61)** |
 | Matrix + route-handler contracts | `npx vitest run tests/api-handlers.test.ts tests/authorization-matrix.test.ts` | **115 passed (115)** |
 | Anonymous HTTP contracts | `npm run test:http` | **14 passed** |
-| Authenticated HTTP: id-swap, role endpoints, console | `npx playwright test tests/e2e/authorization.spec.ts --project=chromium` | **5 passed** (3.3 m) |
+| Authenticated HTTP: id-swap, role endpoints, console | `npx playwright test tests/e2e/authorization.spec.ts --project=chromium` | **5 passed** (post-merge, 8.6 m on a shared dev server) |
 | Types | `npm run typecheck` | **0 errors** at the time of this run (2 errors surfaced in `tests/api-types-sync.test.ts`, since repaired in T-24 — see §33.4) |
-| Lint | `npm run lint` | 0 errors, 5 warnings (`no-unused-vars`, pre-existing) |
-| Full unit suite | `npm test` | **19 files, 266 passed / 0 failed** now; this run recorded 15 files / **253 passed / 3 failed**, all three in `tests/api-types-sync.test.ts`, since repaired |
+| Lint | `npm run lint` | 0 errors, 3 warnings (`scripts/dev/interaction-audit.mjs`, pre-existing) |
+| Full unit suite | `npm test` | **20 files, 274 passed / 0 failed** (post-merge run) |
+
+The first pass recorded 15 files / **253 passed / 3 failed**, all three in
+`tests/api-types-sync.test.ts` (repaired in T-24). The figures above were re-run **after**
+merging `origin/main`'s residency workstream, because that merge rewrote the document, pass-QR and
+provide-info routes this section covers: `npx vitest run tests/authorization-matrix.test.ts
+tests/api-handlers.test.ts` → **115 passed (115)**, `npm test` → **20 files / 274 passed**,
+`npm run typecheck` → exit 0, and the authenticated E2E suite → **5 passed** (8.6 m). Two assumptions
+had to be corrected against the merged behaviour, and neither was a security relaxation:
+
+1. One handler case was re-signed-in as a different user (`serveDocument`'s fixture is owned by the
+   current session). T-25 lets staff own requests, so signing in as the owner turned the "approver
+   from another department" case into an applicant-path test.
+2. The E2E case formerly titled "faculty reaches the approver portal only" now asserts the merged
+   contract: faculty/HOD **may** open `/student` (their own empty applicant dashboard, no admin
+   copy), while a foreign-department case (`ECE_APPLICATION`) still renders *Page not found* and
+   `/admin/users` still bounces to `/approver/requests`. The stronger claim it used to make — that
+   faculty cannot see another CSE case at the applicant URL — is deliberately gone: RLS gives CSE
+   faculty the CSE row as an **approver**, so the surface label is no longer a boundary. Writes
+   remain owner-only (`fn_provide_info`), and the cross-department read is denied.
 
 The matrix suite covers, per identity: identity resolution (`get_user_role`, `is_admin`,
 `applicant_eligibility`), anonymous reads across all 11 client-readable tables plus workflow RPCs, the

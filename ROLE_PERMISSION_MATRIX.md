@@ -229,10 +229,10 @@ All commands were run in this session against the seeded local stack.
 | Authorization matrix (61 cases) | `npx vitest run tests/authorization-matrix.test.ts` | **61 passed** |
 | Handler contracts + matrix | `npx vitest run tests/api-handlers.test.ts tests/authorization-matrix.test.ts` | **115 passed** |
 | Anonymous HTTP contracts | `npm run test:http` | **14 passed** (1.6 m) |
-| Authenticated HTTP ID-swap / console / role surface | `npx playwright test tests/e2e/authorization.spec.ts --project=chromium` | **5 passed** (3.3 m) |
-| Full unit suite | `npm test` | **266 passed / 0 failed** (19 files). The T-23 run recorded 3 failures in `tests/api-types-sync.test.ts`; that file is tracked and its `WIRE_TO_DOMAIN` map omitted `department`, repaired during T-24 |
+| Authenticated HTTP ID-swap / console / role surface | `npx playwright test tests/e2e/authorization.spec.ts --project=chromium` | **5 passed** (post-merge, 8.6 m) |
+| Full unit suite | `npm test` | **274 passed / 0 failed** (20 files, post-merge run). The T-23 run recorded 3 failures in `tests/api-types-sync.test.ts`; that file is tracked and its `WIRE_TO_DOMAIN` map omitted `department`, repaired during T-24 |
 | Type check | `npm run typecheck` | **0 errors** |
-| Lint | `npm run lint` | 0 errors, 5 warnings (dev scripts; one intentional `typeof`-only constant) |
+| Lint | `npm run lint` | 0 errors, 3 warnings (`scripts/dev/interaction-audit.mjs`, pre-existing) |
 
 The 61-case matrix covers, per identity: identity resolution (5 roles, expired, deleted,
 suspended), anonymous reads/execution across all 11 client-readable tables, the role × table read
@@ -247,6 +247,12 @@ student A (positive control: own pass QR is `200`), student B in another departm
 security, then admin after a sign-out. Every negative case is paired with a positive one so it
 cannot pass vacuously, and the console assertions read the rendered body for an admin-only string,
 so "redirected" and "no data leaked" are checked separately.
+
+The faculty case pins the **merged** contract: `/admin/users` bounces to `/approver/requests` and the
+gate endpoint is `403`, but `/student` is now a legitimate landing page for a staff applicant (PRD
+FA-0 / T-25) and renders their own empty dashboard. The case therefore asserts what still separates
+tenants — a foreign-department application (`ECE_APPLICATION`) renders *Page not found* — instead of
+the pre-merge claim that faculty never reach `/student`.
 
 Two dev-mode details the spec accounts for rather than works around silently: a page route that
 calls `notFound()` after an `await` has already flushed a `200` shell (the rendered not-found page
@@ -275,6 +281,12 @@ actually hands out a signed URL.
    body to `GatePassSummary` without `department`, so a new domain field could have gone unserialized
    while the guard stayed green. The mapping is now complete; `npx vitest run
    tests/api-types-sync.test.ts` → 9 passed and `npm run typecheck` → 0 errors.
+6. **The `/student/*` URL prefix is a surface label, not an authorization boundary.** Since T-25 a
+   CSE faculty member is both an applicant and an approver, and RLS legitimately returns CSE
+   applications to them; opening `/student/requests/<cse-id>` therefore renders a case they are
+   entitled to read, in the applicant layout. Writes stay owner-only (`fn_provide_info` refuses a
+   non-owner), and foreign-department rows are absent. Fixing the label would be a routing change,
+   not a security fix.
 
 ---
 
