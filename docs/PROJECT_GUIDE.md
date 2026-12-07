@@ -8,7 +8,7 @@
 > and payloads use [`DATABASE.md`](../DATABASE.md), [`API.md`](../API.md), and
 > [`SECURITY.md`](../SECURITY.md). This guide points to them at the right moments.
 
-**Status:** all flows described here are implemented and verified locally (T-01 → T-15). Cloud
+**Status:** all flows described here are implemented and verified locally (T-01 → T-26). Cloud
 deployment and email delivery are not implemented; see [Known gaps](#18-known-gaps).
 
 ---

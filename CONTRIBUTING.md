@@ -101,7 +101,7 @@ Open <http://localhost:3000/login>. Demo password: `DemoPassw0rd!`. Accounts are
 Run the same gate locally:
 
 ```bash
-./scripts/test.sh     # tsc --noEmit + eslint + vitest (35 tests)
+./scripts/test.sh     # tsc --noEmit + eslint + vitest (database-backed suite)
 npm run build
 ```
 

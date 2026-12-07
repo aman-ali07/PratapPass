@@ -1,7 +1,7 @@
 # PRD — PratapPass (Digital College Gate Pass & Medical Approval System)
 
 Institution: **Maharana Pratap Group of Institutions (MPGI), Kanpur**
-Status: implemented and verified locally (T-01 → T-15); cloud deployment and email delivery are
+Status: implemented and verified locally (T-01 → T-26); cloud deployment and email delivery are
 pending (see `KNOWN_ISSUES.md`).
 
 ---

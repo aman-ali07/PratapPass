@@ -52,12 +52,13 @@ npm run typecheck && npm run lint            # already green on the current tree
 ## Phase 2 — push schema (migrations only)
 
 ```bash
-./node_modules/.bin/supabase db push --dry-run   # review 0001…0028
+./node_modules/.bin/supabase db push --dry-run   # review the pending migrations
 ./node_modules/.bin/supabase db push
 ```
 
-Applies all 28 migrations. It does **not** apply `seed.sql`. The `private` schema and
-`private.app_secrets` table are created by 0005.
+Applies all 36 migrations (`0001`–`0033` and `0035`–`0037`; `0034` was dropped before release as
+superseded). It does **not** apply `seed.sql`. The `private` schema and `private.app_secrets` table
+are created by 0005.
 
 **Executed 2026-12-04.** The cloud project `qmghbvrbruohbpcvcoah` was already provisioned,
 so `supabase link` was not needed. `db push --db-url <URI>` connects directly, which also
@@ -70,9 +71,17 @@ corrected first:
 - the password contains `@`, so it must be percent-encoded (`%40`) before the URI is
   parsed — otherwise the host is misread.
 
-The dry run showed all 28 migrations pending (a clean database) and no destructive SQL.
+The dry run showed all 28 then-existing migrations pending (a clean database) and no destructive SQL.
 `db push` then applied 0001–0028 in order; a second `--dry-run` reported
 `{"upToDate":true,"migrations":[]}`. No seed data was applied.
+
+> **The cloud project is at `0028`, not at the tip.** Migrations `0029`–`0033` and `0035`–`0037`
+> were written after that run and have never been pushed, so the cloud schema is missing the
+> least-privilege grants, the residency eligibility work, the `not_yet_valid` result and the
+> deactivation-denied authorization. Re-run `db push --dry-run` immediately before go-live and
+> expect it to list exactly those files; anything else means the repository has moved again.
+> `0035` only adds an enum value (`not_yet_valid`) and `0036` consumes it in a separate migration
+> for that reason, so the pair applies cleanly in order.
 
 ## Phase 3 — provision the production QR secret (required)
 

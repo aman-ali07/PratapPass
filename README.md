@@ -7,11 +7,12 @@
 ![React](https://img.shields.io/badge/React-19-149ECA?logo=react)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth-3FCF8E?logo=supabase)
-![Tests](https://img.shields.io/badge/tests-35%20DB--backed-brightgreen)
+![CI](https://github.com/aman-ali07/PratapPass/actions/workflows/ci.yml/badge.svg?branch=main)
 
 > **Status: feature-complete MVP, verified locally, not yet deployed.**
-> Tasks T-01 → T-20 are implemented with evidence in [`TASKS.md`](TASKS.md): 35 database-backed
-> tests pass and the production build is clean. Cloud deployment waits on institutional Supabase
+> Tasks T-01 → T-26 are implemented with evidence in [`TASKS.md`](TASKS.md); T-19 (go-live) is the
+> one open task. CI replays every migration into an empty database, then runs typecheck, lint, the
+> database-backed suite and the production build. Cloud deployment waits on institutional Supabase
 > credentials ([`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) KI-002). The public landing page is implemented —
 > use `/login` with a demo account to explore the app.
 
@@ -202,7 +203,7 @@ A deeper, plain-language walkthrough of every module and function is in
 | `app/api/` | QR image, document signed-URL redirect, gate verify/record JSON APIs |
 | `components/` | UI components: layout, auth, student, approver, admin, shadcn primitives |
 | `lib/` | Supabase clients, Zod schemas, document sniffing, gate helpers, formatting |
-| `supabase/migrations/` | 28 versioned SQL migrations (schema, RLS, workflow functions, admin RPCs, T-21 ops hardening) |
+| `supabase/migrations/` | 36 versioned SQL migrations (schema, RLS, workflow functions, admin RPCs, ops hardening) |
 | `supabase/seed.sql` | Synthetic demo identities and sample applications |
 | `tests/` | Vitest suites + transactional SQL fixtures |
 | `scripts/test.sh` | Local CI-equivalent gate: typecheck + lint + tests |

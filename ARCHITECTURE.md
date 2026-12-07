@@ -1,6 +1,6 @@
 # ARCHITECTURE — PratapPass
 
-Status: **implemented and verified locally** (T-01 → T-20). Cloud deployment is pending (KI-002).
+Status: **implemented and verified locally** (T-01 → T-26). Cloud deployment is pending (KI-002).
 See `TASKS.md` for evidence and `docs/PROJECT_GUIDE.md` for the plain-language module tour.
 
 ---

@@ -1,6 +1,6 @@
 # API — PratapPass
 
-Status: **implemented** (T-01 → T-15). This file remains the contract; where it and the code
+Status: **implemented** (T-01 → T-26). This file remains the contract; where it and the code
 disagree, `DATABASE.md` and the implementation are authoritative.
 
 Two mutation surfaces, one rule behind both: **Zod-validated input at the boundary + Postgres
