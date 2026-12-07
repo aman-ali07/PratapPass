@@ -12,6 +12,13 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
   client-writable** (no INSERT/UPDATE policy allows role changes outside the admin function), and
   every session-sensitive read re-derives the role server-side from `profiles` (no trust in client
   claims beyond Supabase's own `sub`).
+- **Deactivation is an authorization fact, evaluated per request (`0032`).** `get_user_role()`
+  returns `NULL` while `profiles.is_active` is false, so RLS and every `SECURITY DEFINER` guard deny
+  a deactivated account immediately rather than when its access token expires. A GoTrue ban stops
+  new sessions; it does not invalidate an already-minted JWT, so the database — not the token — is
+  what revokes access. Server boundaries (`/api/documents`, `/api/passes/*/qr`, `/api/gate/record`,
+  `/verify` actions, `requireAdmin`) re-read the same flag. Guards are NULL-safe: a missing role
+  fails closed instead of skipping a `not in (...)` branch.
 - **Admin console writes (T-12a).** `/admin` pages call `requireAdmin()` as a UX gate, but
   authorization is enforced in the database: department mutations exist only as
   `fn_admin_create_department` / `fn_admin_update_department` / `fn_admin_delete_department`
@@ -64,6 +71,11 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
 
 Forgery resistance: approvals validate **acting role = active step's role + step order** inside the
 SECURITY DEFINER function — even a compromised client cannot pre-approve or skip the chain.
+
+Row scope is not the whole story: a deactivated account has **no role at all** under this matrix
+(`0032`), so its rows resolve to zero and its function calls are refused even while its JWT is
+still valid. The full tested surface — five roles, seven identity states, every page, handler and
+table, plus the tampering attempts — is recorded in `ROLE_PERMISSION_MATRIX.md`.
 
 ### 2.1 Table privileges (least privilege, `0029`)
 

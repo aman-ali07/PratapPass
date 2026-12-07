@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { type AdminActionState } from "@/lib/admin/form-state";
+import { type SubmittedFormValues, submittedValues } from "@/lib/form-values";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   createRuleSchema,
@@ -38,8 +39,9 @@ const GENERIC = "The change could not be saved — try again, or contact the sys
 function failure(
   message: string,
   fieldErrors: Record<string, string[]> = {},
+  submitted?: SubmittedFormValues,
 ): AdminActionState {
-  return { status: "error", message, fieldErrors };
+  return { status: "error", message, fieldErrors, submitted };
 }
 
 function mapDbError(message: string): AdminActionState {
@@ -88,15 +90,19 @@ export async function createRuleAction(
   _prevState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
+  const submitted = submittedValues(formData);
+  const fail = (message: string, fieldErrors: Record<string, string[]> = {}) =>
+    failure(message, fieldErrors, submitted);
+
   const supabase = await sessionClient();
-  if (!supabase) return failure(SESSION_EXPIRED);
+  if (!supabase) return fail(SESSION_EXPIRED);
 
   const parsed = createRuleSchema.safeParse({
     ...parseRuleFields(formData),
     departmentId: String(formData.get("departmentId") ?? ""),
   });
   if (!parsed.success) {
-    return failure("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
+    return fail("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
   }
 
   const { error } = await supabase.rpc("fn_admin_create_rule", {
@@ -106,7 +112,7 @@ export async function createRuleAction(
     p_requires_medical_document: parsed.data.requiresMedicalDocument,
     p_pass_validity_hours: parsed.data.passValidityHours,
   });
-  if (error) return mapDbError(error.message);
+  if (error) return { ...mapDbError(error.message), submitted };
 
   revalidatePath("/admin/rules");
   return {
@@ -121,15 +127,19 @@ export async function updateRuleAction(
   _prevState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
+  const submitted = submittedValues(formData);
+  const fail = (message: string, fieldErrors: Record<string, string[]> = {}) =>
+    failure(message, fieldErrors, submitted);
+
   const supabase = await sessionClient();
-  if (!supabase) return failure(SESSION_EXPIRED);
+  if (!supabase) return fail(SESSION_EXPIRED);
 
   const parsed = updateRuleSchema.safeParse({
     ...parseRuleFields(formData),
     ruleId: String(formData.get("ruleId") ?? ""),
   });
   if (!parsed.success) {
-    return failure("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
+    return fail("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
   }
 
   const { error } = await supabase.rpc("fn_admin_update_rule", {
@@ -138,7 +148,7 @@ export async function updateRuleAction(
     p_requires_medical_document: parsed.data.requiresMedicalDocument,
     p_pass_validity_hours: parsed.data.passValidityHours,
   });
-  if (error) return mapDbError(error.message);
+  if (error) return { ...mapDbError(error.message), submitted };
 
   revalidatePath("/admin/rules");
   revalidatePath(`/admin/rules/${parsed.data.ruleId}`);

@@ -35,6 +35,21 @@ function localToIso(value: string): string {
   return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
 }
 
+/**
+ * Inverse of `localToIso`, used to re-display a submitted departure/return
+ * after React resets the form (KI-032). Reading the UTC instant back in the
+ * browser's zone returns the wall-clock value the student originally typed.
+ */
+function isoToLocal(iso: string): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(
+    parsed.getHours(),
+  )}:${pad(parsed.getMinutes())}`;
+}
+
 export function ApplicationForm({
   documentRequiredByReason,
 }: {
@@ -107,6 +122,7 @@ export function ApplicationForm({
             id="departure"
             type="datetime-local"
             required
+            defaultValue={isoToLocal(state.submitted?.["departureAt"] ?? "")}
             aria-invalid={Boolean(fieldError("departureAt"))}
             aria-describedby={fieldError("departureAt") ? "departure-error" : undefined}
             onChange={(event) => setDepartureIso(localToIso(event.target.value))}
@@ -124,6 +140,7 @@ export function ApplicationForm({
             id="expectedReturn"
             type="datetime-local"
             required
+            defaultValue={isoToLocal(state.submitted?.["expectedReturnAt"] ?? "")}
             aria-invalid={Boolean(fieldError("expectedReturnAt"))}
             aria-describedby={fieldError("expectedReturnAt") ? "expectedReturn-error" : undefined}
             onChange={(event) => setReturnIso(localToIso(event.target.value))}
@@ -146,6 +163,7 @@ export function ApplicationForm({
           required
           maxLength={2000}
           placeholder="Where are you going, and why? (Contact details for emergencies help.)"
+          defaultValue={state.submitted?.["explanation"] ?? ""}
           aria-invalid={Boolean(fieldError("explanation"))}
           aria-describedby={fieldError("explanation") ? "explanation-error" : undefined}
         />

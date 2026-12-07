@@ -129,7 +129,7 @@ export default async function ApproverQueuePage() {
           </CardHeader>
           <CardContent>
             {error ? (
-              <p className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-destructive">
                 The queue could not be loaded — try again shortly.
               </p>
             ) : queue.length === 0 ? (

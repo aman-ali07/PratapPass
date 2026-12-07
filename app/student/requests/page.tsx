@@ -73,7 +73,7 @@ export default async function RequestsHistoryPage() {
           </CardHeader>
           <CardContent>
             {error ? (
-              <p className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-destructive">
                 History could not be loaded — try again shortly.
               </p>
             ) : applications?.length ? (

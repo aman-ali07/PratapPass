@@ -94,7 +94,7 @@ export default async function ApproverHistoryPage() {
           </CardHeader>
           <CardContent>
             {error ? (
-              <p className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-destructive">
                 History could not be loaded — try again shortly.
               </p>
             ) : decisions?.length ? (

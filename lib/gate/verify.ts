@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
-import { PASS_RESULTS, type PassGateResult } from "@/lib/gate/results";
+import { VERIFY_RESULTS, type VerifyGateResult } from "@/lib/gate/results";
 import type { Database } from "@/lib/supabase/database.types";
 
 const passSummarySchema = z.object({
@@ -23,7 +23,7 @@ const passSummarySchema = z.object({
 const responseSchema = z.discriminatedUnion("result", [
   z.object({ result: z.literal("invalid_token") }),
   z.object({
-    result: z.enum(PASS_RESULTS),
+    result: z.enum(VERIFY_RESULTS),
     ...passSummarySchema.shape,
   }),
 ]);
@@ -40,7 +40,7 @@ export interface GatePassSummary {
 
 export type GateVerification =
   | { result: "invalid_token"; pass: null }
-  | { result: PassGateResult; pass: GatePassSummary };
+  | { result: VerifyGateResult; pass: GatePassSummary };
 
 /**
  * Read-only classification for the public `/verify` page and

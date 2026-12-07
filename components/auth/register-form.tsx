@@ -27,7 +27,7 @@ export function RegisterForm() {
         <p className="text-sm text-foreground">{state.message}</p>
         <p className="text-sm text-muted-foreground">
           Once confirmed, you can{" "}
-          <Link href="/login" className="text-primary underline-offset-4 hover:underline">
+          <Link href="/login" className="text-primary underline underline-offset-4 hover:text-primary/80">
             sign in
           </Link>{" "}
           with your email and password.
@@ -56,10 +56,14 @@ export function RegisterForm() {
           required
           minLength={2}
           maxLength={80}
+          defaultValue={state.submitted?.["fullName"] ?? ""}
           aria-invalid={Boolean(fieldError("fullName"))}
+          aria-describedby={fieldError("fullName") ? "fullName-error" : undefined}
         />
         {fieldError("fullName") && (
-          <p className="text-xs text-destructive">{fieldError("fullName")}</p>
+          <p id="fullName-error" role="alert" className="text-xs text-destructive">
+            {fieldError("fullName")}
+          </p>
         )}
       </div>
 
@@ -72,14 +76,19 @@ export function RegisterForm() {
           required
           minLength={3}
           maxLength={20}
-          aria-describedby="rollNumber-hint"
+          defaultValue={state.submitted?.["rollNumber"] ?? ""}
+          aria-describedby={
+            fieldError("rollNumber") ? "rollNumber-hint rollNumber-error" : "rollNumber-hint"
+          }
           aria-invalid={Boolean(fieldError("rollNumber"))}
         />
         <p id="rollNumber-hint" className="text-xs text-muted-foreground">
           Your institutional roll number (used to link the application to your department).
         </p>
         {fieldError("rollNumber") && (
-          <p className="text-xs text-destructive">{fieldError("rollNumber")}</p>
+          <p id="rollNumber-error" role="alert" className="text-xs text-destructive">
+            {fieldError("rollNumber")}
+          </p>
         )}
       </div>
 
@@ -91,9 +100,15 @@ export function RegisterForm() {
           type="email"
           autoComplete="email"
           required
+          defaultValue={state.submitted?.["email"] ?? ""}
           aria-invalid={Boolean(fieldError("email"))}
+          aria-describedby={fieldError("email") ? "email-error" : undefined}
         />
-        {fieldError("email") && <p className="text-xs text-destructive">{fieldError("email")}</p>}
+        {fieldError("email") && (
+          <p id="email-error" role="alert" className="text-xs text-destructive">
+            {fieldError("email")}
+          </p>
+        )}
       </div>
 
       <div className="grid gap-1.5">
@@ -107,9 +122,12 @@ export function RegisterForm() {
           minLength={8}
           maxLength={72}
           aria-invalid={Boolean(fieldError("password"))}
+          aria-describedby={fieldError("password") ? "password-error" : undefined}
         />
         {fieldError("password") && (
-          <p className="text-xs text-destructive">{fieldError("password")}</p>
+          <p id="password-error" role="alert" className="text-xs text-destructive">
+            {fieldError("password")}
+          </p>
         )}
       </div>
 
@@ -119,7 +137,7 @@ export function RegisterForm() {
 
       <p className="text-center text-sm text-muted-foreground">
         Already registered?{" "}
-        <Link href="/login" className="text-primary underline-offset-4 hover:underline">
+        <Link href="/login" className="text-primary underline underline-offset-4 hover:text-primary/80">
           Sign in
         </Link>
       </p>

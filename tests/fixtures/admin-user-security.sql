@@ -10,10 +10,19 @@ select set_config('test.student_cse', :'studentCse', true) as _ \gset
 select set_config('test.student_ece', :'studentEce', true) as _ \gset
 select set_config('test.dept_cse', :'deptCse', true) as _ \gset
 
--- Two stored sessions exist before any revocation runs.
+-- One stored session per target exists before any revocation runs. The local
+-- stack may already hold sessions for the demo users (recorded logins), so the
+-- assertions below compare against the pre-state rather than an absolute count.
 insert into auth.sessions (id, user_id)
 values (gen_random_uuid(), current_setting('test.student_cse')::uuid),
        (gen_random_uuid(), current_setting('test.student_ece')::uuid);
+
+select set_config('test.cse_sessions_before',
+  (select count(*)::text from auth.sessions
+    where user_id = current_setting('test.student_cse')::uuid), true) as _ \gset
+select set_config('test.ece_sessions_before',
+  (select count(*)::text from auth.sessions
+    where user_id = current_setting('test.student_ece')::uuid), true) as _ \gset
 
 -- 1) Students cannot reach the admin account/session operations (0019).
 set local role authenticated;
@@ -81,7 +90,8 @@ declare
   v_count int;
 begin
   v_count := public.fn_admin_revoke_sessions(v_ece);
-  perform pg_temp.expect_eq(v_count::text, '1', 'sessions: one session revoked');
+  perform pg_temp.expect_eq(v_count::text, current_setting('test.ece_sessions_before'),
+    'sessions: every target session revoked');
   select count(*) into v_count from public.audit_logs
    where action = 'admin.user_sessions_revoked' and entity_id = v_ece;
   perform pg_temp.expect_eq(v_count::text, '1', 'sessions: revocation audited');
@@ -98,7 +108,8 @@ begin
 
   select count(*) into v_count from auth.sessions
    where user_id = current_setting('test.student_cse')::uuid;
-  perform pg_temp.expect_eq(v_count::text, '1', 'sessions: other users untouched');
+  perform pg_temp.expect_eq(v_count::text, current_setting('test.cse_sessions_before'),
+    'sessions: other users untouched');
 end $$;
 
 -- 5) Rule lookups are rule-driven, department-scoped, and leak no chain (0020).

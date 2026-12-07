@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { type ApplicationActionState } from "@/lib/application/form-state";
+import { submittedValues } from "@/lib/form-values";
 import { DOCUMENT_EXTENSIONS, sniffDocumentMime } from "@/lib/documents/magic";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -38,16 +39,24 @@ export async function submitApplicationAction(
   _prevState: ApplicationActionState,
   formData: FormData,
 ): Promise<ApplicationActionState> {
+  // Every failure carries the submitted values so React can restore the form
+  // (KI-032); the helper drops the file and any non-string entry.
+  const fail = (
+    message: string,
+    fieldErrors: Record<string, string[]> = {},
+  ): ApplicationActionState => ({
+    status: "error",
+    message,
+    fieldErrors,
+    submitted: submittedValues(formData),
+  });
+
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    return {
-      status: "error",
-      message: "Your session expired — sign in and try again.",
-      fieldErrors: {},
-    };
+    return fail("Your session expired — sign in and try again.");
   }
 
   const parsed = applicationSchema.safeParse({
@@ -57,11 +66,7 @@ export async function submitApplicationAction(
     explanation: String(formData.get("explanation") ?? ""),
   });
   if (!parsed.success) {
-    return {
-      status: "error",
-      message: "Please fix the highlighted fields.",
-      fieldErrors: fieldErrorsFrom(parsed.error),
-    };
+    return fail("Please fix the highlighted fields.", fieldErrorsFrom(parsed.error));
   }
   const input = parsed.data;
 
@@ -72,21 +77,15 @@ export async function submitApplicationAction(
   });
   if (ruleError) {
     console.error("rule lookup failed:", ruleError.message, ruleError.code);
-    return {
-      status: "error",
-      message: "The application rules could not be loaded — try again in a moment.",
-      fieldErrors: {},
-    };
+    return fail("The application rules could not be loaded — try again in a moment.");
   }
   const requiresDocument = ruleRows?.[0]?.requires_medical_document === true;
 
   const fileEntry = formData.get("document");
   if (requiresDocument && (!(fileEntry instanceof File) || fileEntry.size === 0)) {
-    return {
-      status: "error",
-      message: "Attach the document required for this request type (PDF, JPG or PNG, up to 4 MB).",
-      fieldErrors: { document: ["Required for this request type"] },
-    };
+    return fail("Attach the document required for this request type (PDF, JPG or PNG, up to 4 MB).", {
+      document: ["Required for this request type"],
+    });
   }
 
   const applicationId = crypto.randomUUID();
@@ -96,11 +95,7 @@ export async function submitApplicationAction(
   if (fileEntry instanceof File && fileEntry.size > 0) {
     const declared = documentFileSchema.safeParse(fileEntry);
     if (!declared.success) {
-      return {
-        status: "error",
-        message: "The document was rejected before upload.",
-        fieldErrors: fieldErrorsFrom(declared.error),
-      };
+      return fail("The document was rejected before upload.", fieldErrorsFrom(declared.error));
     }
 
     // Magic bytes decide the stored content type; the declared File.type is a
@@ -109,11 +104,9 @@ export async function submitApplicationAction(
     const bytes = await fileEntry.arrayBuffer();
     const sniffed = sniffDocumentMime(new Uint8Array(bytes.slice(0, 8)));
     if (sniffed === null || sniffed !== fileEntry.type) {
-      return {
-        status: "error",
-        message: "This file is not what it claims to be — PDF, JPG and PNG files only.",
-        fieldErrors: { document: ["Content does not match the declared format"] },
-      };
+      return fail("This file is not what it claims to be — PDF, JPG and PNG files only.", {
+        document: ["Content does not match the declared format"],
+      });
     }
 
     const docPath = `${applicationId}/${crypto.randomUUID()}.${DOCUMENT_EXTENSIONS[sniffed]}`;
@@ -123,11 +116,7 @@ export async function submitApplicationAction(
     if (uploadError) {
       // Nothing was written to the DB yet; the object failed to land.
       console.error("medical-document upload failed:", uploadError.message);
-      return {
-        status: "error",
-        message: "The document could not be stored — please try again.",
-        fieldErrors: {},
-      };
+      return fail("The document could not be stored — please try again.");
     }
 
     docsPayload = [
@@ -163,11 +152,7 @@ export async function submitApplicationAction(
         console.error("orphan removal failed — inspect storage:", removalError.message, docsPayload[0].storage_path);
       }
     }
-    return {
-      status: "error",
-      message: friendlySubmitError(submitError.message),
-      fieldErrors: {},
-    };
+    return fail(friendlySubmitError(submitError.message));
   }
 
   revalidatePath("/student");

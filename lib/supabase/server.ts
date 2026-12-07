@@ -6,6 +6,7 @@ import type { CookieOptions } from "@supabase/ssr";
 import { env } from "@/lib/env";
 import { authCookieOptions } from "@/lib/supabase/cookie-options";
 import type { Database } from "@/lib/supabase/database.types";
+import { supabaseFetch } from "@/lib/supabase/fetch";
 
 /**
  * Server client for server components / server actions / route handlers,
@@ -23,6 +24,7 @@ export async function createSupabaseServerClient() {
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
       cookieOptions: authCookieOptions,
+      global: { fetch: supabaseFetch },
       cookies: {
         getAll() {
           return cookieStore.getAll();

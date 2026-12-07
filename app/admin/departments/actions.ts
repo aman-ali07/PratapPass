@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { type AdminActionState } from "@/lib/admin/form-state";
+import { type SubmittedFormValues, submittedValues } from "@/lib/form-values";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { departmentIdSchema, departmentSchema } from "@/lib/validation/admin";
 import { fieldErrorsFrom } from "@/lib/validation/field-errors";
@@ -26,8 +27,9 @@ const GENERIC = "The change could not be saved — try again, or contact the sys
 function failure(
   message: string,
   fieldErrors: Record<string, string[]> = {},
+  submitted?: SubmittedFormValues,
 ): AdminActionState {
-  return { status: "error", message, fieldErrors };
+  return { status: "error", message, fieldErrors, submitted };
 }
 
 function mapDbError(message: string): AdminActionState {
@@ -62,19 +64,23 @@ export async function createDepartmentAction(
   _prevState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
+  const submitted = submittedValues(formData);
+  const fail = (message: string, fieldErrors: Record<string, string[]> = {}) =>
+    failure(message, fieldErrors, submitted);
+
   const supabase = await sessionClient();
-  if (!supabase) return failure(SESSION_EXPIRED);
+  if (!supabase) return fail(SESSION_EXPIRED);
 
   const parsed = parseDepartment(formData);
   if (!parsed.success) {
-    return failure("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
+    return fail("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
   }
 
   const { error } = await supabase.rpc("fn_admin_create_department", {
     p_name: parsed.data.name,
     p_code: parsed.data.code,
   });
-  if (error) return mapDbError(error.message);
+  if (error) return { ...mapDbError(error.message), submitted };
 
   revalidatePath("/admin/departments");
   return {
@@ -89,15 +95,19 @@ export async function updateDepartmentAction(
   _prevState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
+  const submitted = submittedValues(formData);
+  const fail = (message: string, fieldErrors: Record<string, string[]> = {}) =>
+    failure(message, fieldErrors, submitted);
+
   const supabase = await sessionClient();
-  if (!supabase) return failure(SESSION_EXPIRED);
+  if (!supabase) return fail(SESSION_EXPIRED);
 
   const id = departmentIdSchema.safeParse(String(formData.get("departmentId") ?? ""));
-  if (!id.success) return failure("Malformed department reference.");
+  if (!id.success) return fail("Malformed department reference.");
 
   const parsed = parseDepartment(formData);
   if (!parsed.success) {
-    return failure("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
+    return fail("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
   }
 
   const { error } = await supabase.rpc("fn_admin_update_department", {
@@ -105,7 +115,7 @@ export async function updateDepartmentAction(
     p_name: parsed.data.name,
     p_code: parsed.data.code,
   });
-  if (error) return mapDbError(error.message);
+  if (error) return { ...mapDbError(error.message), submitted };
 
   revalidatePath("/admin/departments");
   revalidatePath(`/admin/departments/${id.data}`);

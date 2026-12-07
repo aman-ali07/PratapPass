@@ -42,4 +42,8 @@ test("bad credentials produce one generic error", async ({ page }) => {
 
   await expect(page.getByText("Email or password is incorrect.")).toBeVisible();
   await expect(page).toHaveURL(/\/login/);
+  // KI-032: a failed submit keeps the typed email but never re-fills the
+  // password, which the action deliberately drops from the snapshot.
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(STUDENT.email);
+  await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
 });

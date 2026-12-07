@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/table";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { formatInstant } from "@/lib/format";
+import { userRoleLabel } from "@/lib/admin/users";
 import {
   AUDIT_PAGE_SIZE,
   type AuditFilter,
@@ -33,7 +34,7 @@ export const metadata: Metadata = { title: "Audit log — PratapPass" };
 const IST_OFFSET = "+05:30";
 
 const SELECT_CLASS =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30";
+  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 md:text-sm dark:bg-input/30";
 
 function dayStart(date: string): string {
   return new Date(`${date}T00:00:00${IST_OFFSET}`).toISOString();
@@ -250,7 +251,7 @@ export default async function AdminAuditPage({
                         <span className="font-medium">{entry.actor_name}</span>
                         {entry.actor_role && (
                           <span className="block text-xs text-muted-foreground">
-                            {entry.actor_role}
+                            {userRoleLabel(entry.actor_role)}
                           </span>
                         )}
                       </div>

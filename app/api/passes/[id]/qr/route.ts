@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import QRCode from "qrcode";
 
+import { UUID_PATTERN, parseQrQuery } from "@/lib/api/contracts";
+import { jsonError } from "@/lib/api/json-error";
 import { env } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** D-015: the QR IS the credential — never cache it in any shared store. */
 const CACHE_CONTROL = "no-store";
@@ -15,10 +15,6 @@ const QR_OPTIONS = {
   margin: 2,
   color: { dark: "#0F4C97", light: "#FFFFFF" },
 } as const;
-
-function jsonError(status: number, code: string, message: string) {
-  return NextResponse.json({ error: { code, message } }, { status });
-}
 
 function fileBase(passCode: string | null): string {
   return passCode ? `mpgi-${passCode.toLowerCase().replace("mpgi-", "")}` : "mpgi-pass";
@@ -41,8 +37,8 @@ export async function GET(
   if (!UUID_PATTERN.test(id)) {
     return jsonError(404, "not_found", "Pass not found");
   }
-  const wantsPng = new URL(request.url).searchParams.get("format") === "png";
-  const wantsDownload = new URL(request.url).searchParams.get("download") === "1";
+  const { format, download: wantsDownload } = parseQrQuery(new URL(request.url));
+  const wantsPng = format === "png";
 
   const supabase = await createSupabaseServerClient();
   const {
@@ -69,13 +65,15 @@ export async function GET(
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, is_active")
     .eq("id", user.id)
     .maybeSingle();
 
+  // A deactivated account is unauthorized here even while its JWT is valid.
   const scopeOk =
-    profile?.role === "admin" ||
-    (profile?.role === "student" && pass.application.student_id === user.id);
+    profile?.is_active === true &&
+    (profile?.role === "admin" ||
+      (profile?.role === "student" && pass.application.student_id === user.id));
   if (!scopeOk) {
     // Same response as an unknown id — permission answers leak existence.
     return jsonError(404, "not_found", "Pass not found");

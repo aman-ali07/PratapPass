@@ -1,16 +1,12 @@
 import { NextResponse } from "next/server";
 
+import { UUID_PATTERN } from "@/lib/api/contracts";
+import { jsonError } from "@/lib/api/json-error";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** SECURITY.md §3: previews are ≤5-minute links — the browser never holds a stable one. */
 const PREVIEW_TTL_SECONDS = 300;
-
-function jsonError(status: number, code: string, message: string) {
-  return NextResponse.json({ error: { code, message } }, { status });
-}
 
 /**
  * Audited preview of an uploaded medical document (API.md §3): validates the
@@ -56,11 +52,13 @@ export async function GET(
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role, department_id")
+    .select("role, department_id, is_active")
     .eq("id", user.id)
     .maybeSingle();
 
-  const role = profile?.role;
+  // Authorization is evaluated from the profile row, not the token: a
+  // deactivated account keeps a valid JWT until it expires (migration 0032).
+  const role = profile?.is_active ? profile.role : null;
   const scopeOk =
     role === "admin" ||
     (role === "student" && doc.application.student_id === user.id) ||

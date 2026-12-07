@@ -34,6 +34,7 @@ export function LoginForm({ next }: { next?: string | null }) {
           type="email"
           autoComplete="email"
           required
+          defaultValue={state.submitted?.["email"] ?? ""}
           aria-invalid={Boolean(fieldError("email"))}
           aria-describedby={fieldError("email") ? "email-error" : undefined}
         />

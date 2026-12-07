@@ -16,9 +16,16 @@ directly.
 - Sessions: Supabase Auth cookie session via `@supabase/ssr`; every action/handler re-reads the
   user and role server-side (`profiles.role`); nothing operates on a client-supplied role/token.
 - HTTP error envelope (route handlers): `{ error: { code, message } }` with
-  `401 unauthenticated · 403 forbidden · 404 not_found · 409 conflict · 422 validation_failed`.
-  Server Actions use the typed result shape above; messages are user-appropriate, details carry
-  field-level errors.
+  `400 invalid_json · 400 invalid_request · 401 unauthenticated · 401 unauthorized (cron secret) ·
+  403 forbidden · 404 not_found · 429 rate_limited · 500 internal_error ·
+  503 email_not_configured (cron)`. The union is owned by `lib/api/contracts.ts` and the only
+  producer is `lib/api/json-error.ts`. Server Actions never emit this envelope — they use the typed
+  result shape above (`409 conflict` / `422 validation_failed` are Server Action semantics), with
+  messages user-appropriate and details carrying field-level errors.
+- The machine-checkable version of this contract — every endpoint's method, auth, permissions,
+  headers, body, query parameters, response schema, success/error statuses and database effects,
+  plus the failure-class matrix — is `API_CONTRACT.md`, enforced by `tests/api-contract.test.ts` and
+  `tests/api-handlers.test.ts`.
 
 ## 2. Server Actions (internal mutations)
 
@@ -51,7 +58,7 @@ directly.
 | `/api/passes/[id]/qr` | GET | student owner / admin | — | QR encoding `{SITE}/verify?token=…`; SVG default, `?format=png` (512 px, raster for downloads/machine checks), `?download=1` → attachment; `Cache-Control: no-store` (the QR **is** the credential); raw token re-derived by `fn_pass_qr_token` under the caller's session; unknown **and out-of-scope ids return the same 404**; anonymous → 401 envelope |
 | `/api/documents/[id]` | GET | student owner, scoped approver, admin | — | `307` to short-lived signed URL (≤5 min) **after** audit append `document.signed_url_issued`; unknown **and out-of-scope ids return the same 404** (no existence oracle); audit failure fails closed (no URL is handed out); `Cache-Control: no-store` on the redirect |
 | `/api/gate/verify` | POST | none (token is the credential) | `{ token }` | read-only classification `{ result, pass: { holder_name, department, departure_window: { valid_from, expires_at }, exit_state } or null }` — **no reason, no medical data, no doc links**. Anonymous callers: raw 64-hex token only (pass codes refused — 24-bit); security/admin may also send a code. Per-IP rate limit (`429`), `Cache-Control: no-store` |
-| `/api/gate/record` | POST | security/admin | `{ token, event: "exit" \| "return" \| "rejection" }` | `{ result }`; appends one `gate_verification_logs` row (unknown token → `invalid_token`, no row); 401 anonymous / 403 other roles; per-actor rate limit (`429`); `Cache-Control: no-store` |
+| `/api/gate/record` | POST | security/admin | `{ token, event: "exit" \| "return" \| "rejection" }` | `{ result }`; appends one `gate_verification_logs` row (unknown token → `invalid_token`, no row); 401 anonymous / 403 other roles; per-IP rate limit (`429`, 120 req/min per source, same policy as verify); `Cache-Control: no-store` |
 | `/api/health` | GET | none | — | readiness probe: `{ status: "ok" }` `200`, or `{ status: "unavailable" }` `503` when the database is unreachable or `fn_health()` returns anything but `{ok:true}`; reports no counts, versions or identifiers; `Cache-Control: no-store` |
 | `/api/cron/email-outbox` | GET, POST | `Authorization: Bearer $CRON_SECRET` (timing-safe; unset secret ⇒ `401`) | — | drains up to 20 `pending` outbox rows through Resend: claims each row with an `attempts` compare-and-swap (one sender per row), marks `sent` on success, retries to `MAX_ATTEMPTS=5` then `failed`; `200 { processed, sent, failed }`; `503` when `RESEND_API_KEY` is unset; `500` on an unexpected failure |
 | `/api/cron/purge-documents` | GET, POST | same cron secret | — | runs `fn_purge_expired_medical_documents` (default 365 days) with `p_document_ids` = the ids whose Storage objects it just deleted, so rows and files cannot drift; `200 { removed, retentionDays }`; `401`/`500` |

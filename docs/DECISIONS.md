@@ -326,3 +326,63 @@ database; the default is the local CLI port.
 running, seeded Postgres and `psql`, so it is not a pure unit-test job. Component-level tests remain
 absent by design; the browser smoke scripts are the evidence there, and they are not part of
 `npm run test`.
+
+### D-025 — 44px is a coarse-pointer floor in CSS, not a global control height · **Active** · 2026-12-04
+**Context** A breakpoint sweep (320→1920, touch emulated below 431px) measured every rendered
+control. At 320/375/430 nothing was under 44px, because `app/globals.css` already carries a
+committed `@media (pointer: coarse)` rule that sets `min-height: 2.75rem` on buttons, inputs,
+select triggers and textareas. At 768+ (fine pointer) buttons render 28–36px and inputs 32px.
+That is shadcn's intended desktop density and clears WCAG 2.2 AA 2.5.8 (24×24 CSS px), so it is
+not a violation. The one gap was `[data-slot="select-item"]`: dropdown options stayed ~30px even
+on touch. `DESIGN_SYSTEM.md` §4 restricts `components/ui` to the shadcn CLI.
+**Decision** Keep the floor in `globals.css` rather than hand-editing the primitives, and add
+`[data-slot="select-item"]` to the existing coarse-pointer rule. Height expresses target size at
+the input-modality level; the primitive size scale keeps expressing density on desktop. Printing
+every control at 44px on desktop was rejected: it grows form and table rows 8–16px for no
+accessibility gain at a fine pointer.
+**Consequences** Touch targets meet the documented 44px minimum wherever the pointer is coarse,
+including dropdown options, and desktop keeps its tighter rhythm. The floor is inert in
+emulation that reports a fine pointer at tablet widths, so the rule must be verified with real
+touch emulation enabled or on a device. Any future control slot needs adding to that block
+explicitly — the rule is a slot allowlist, not a wildcard.
+
+### D-026 — Free pilot host: Netlify Free; email via one verified sender · **Active** · 2026-12-04
+**Context** Go-live needs a host the college can run at zero cost, and email without a domain the
+college does not own. Vercel Hobby was the runbook default, but its terms limit Hobby to
+"personal or non-commercial use" (§4), let Vercel train AI/ML models on Hobby content (§3), and
+allow removal at Vercel's discretion — a poor fit for an institutional admissions/gate-pass system.
+**Decision** Recommend **Netlify Free** for the pilot (300-credit monthly cap; ~20 production
+deploys; Next.js adapter v5 supports this repo's 15.5.28; states it does not train on customer
+code) with the outbox driven by a Netlify scheduled function or an external 5-minute scheduler.
+Keep Vercel for demos only. For mail, keep Resend as the default (3,000/month, 100/day, verified
+domain required) and document a no-domain fallback: Brevo free with one verified sender mailbox,
+replacing the single module behind `lib/email/resend.ts`. In-app notifications remain the source of
+truth, so email may be left unconfigured without breaking the workflow.
+**Alternatives** (a) Vercel Hobby — rejected on licence/retention risk; (b) Cloudflare Workers
+Free — rejected on 10 ms CPU per invocation against Next.js SSR; (c) college server — best on
+paper, but depends on IT capacity and is not a click-through deploy; (d) buying a domain — not
+needed while a Brevo-verified sender works.
+**Consequences** No application code changes for the host switch, but `vercel.json` is inert on
+Netlify and the cron needs its own wiring; deploy frequency must be budgeted, not incidental.
+Email sent from a free-mail address via Brevo will often be flagged as spam, so the pilot treats
+in-app notifications as primary and the college-domain subdomain as the upgrade path. Re-read the
+chosen host's terms at launch: allowances and clauses change, and the Netlify commercial-use
+clause was not confirmed from primary terms text.
+
+
+### D-027 — PratapPass is light-only; the OS dark preference is ignored · **Active** · 2026-12-04
+**Context** The accessibility pass (§29) found the dark token set was correct but unreachable — no
+user action could select it. Following the OS `prefers-color-scheme` was implemented and verified
+(38 page/scheme checks, 0 axe nodes, tokens *and* `dark:` utilities tracked the media query), then
+reviewed with the product owner, who chose the light identity for the institution.
+**Decision** The app renders the light scheme regardless of the device setting. The reversed
+`@media (prefers-color-scheme: dark)` block was removed; `@custom-variant dark` is again
+`.dark`-class-only, so the dark token list stays in `app/globals.css` for a future explicit toggle but
+nothing applies it. A user's OS choice is deliberately not honoured.
+**Alternatives** (a) follow the OS — rejected by the owner as a brand presentation decision, not an
+accessibility requirement (1.4.3/1.4.6 are satisfied in the light scheme; dark is not a WCAG
+obligation); (b) a manual light/dark switch — extra surface (persistence, per-page testing) for a
+palette the institution does not want to ship.
+**Consequences** No route can go dark unless `.dark` is set programmatically, so the dark
+invalid-border fix (§29.9, 2.50:1 → 6.23:1) is dormant but correct if that changes. Any future
+"follow the system" request is a product decision to re-open here, not a bug fix.

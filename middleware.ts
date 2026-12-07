@@ -6,6 +6,7 @@ import type { CookieOptions } from "@supabase/ssr";
 import { env } from "@/lib/env";
 import { landingPathForRole } from "@/lib/auth/landing";
 import { authCookieOptions } from "@/lib/supabase/cookie-options";
+import { supabaseFetch } from "@/lib/supabase/fetch";
 
 /** Route groups guarded by a live session (role guards live near routes). */
 const protectedPrefixes = ["/student", "/approver", "/admin"];
@@ -32,6 +33,7 @@ export async function middleware(request: NextRequest) {
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
       cookieOptions: authCookieOptions,
+      global: { fetch: supabaseFetch },
       cookies: {
         getAll() {
           return request.cookies.getAll();

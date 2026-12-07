@@ -53,6 +53,13 @@ export function RuleForm({
   const isEmergency = reason === "emergency";
   const unsupportedChain = rule !== undefined && parseRuleChain(rule.chain) === null;
 
+  // Base UI shows the raw value in the trigger without `items`; one array feeds
+  // both the trigger and the popup labels.
+  const departmentItems = departments.map((department) => ({
+    value: department.id,
+    label: `${department.name} (${department.code})`,
+  }));
+
   useEffect(() => {
     if (!rule && state.status === "success") {
       formRef.current?.reset();
@@ -100,15 +107,23 @@ export function RuleForm({
             <input type="hidden" name="departmentId" value={departmentId} />
             <Select
               value={departmentId}
+              items={departmentItems}
               onValueChange={(value) => setDepartmentId(String(value))}
             >
-              <SelectTrigger id={`${fieldId}-department`} className="w-full">
+              <SelectTrigger
+                id={`${fieldId}-department`}
+                className="w-full"
+                aria-invalid={Boolean(fieldError("departmentId"))}
+                aria-describedby={
+                  fieldError("departmentId") ? `${fieldId}-department-error` : undefined
+                }
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {departments.map((department) => (
-                  <SelectItem key={department.id} value={department.id}>
-                    {department.name} ({department.code})
+                {departmentItems.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -117,7 +132,13 @@ export function RuleForm({
               An override wins over the global default for this department and request type.
             </p>
             {fieldError("departmentId") && (
-              <p className="text-sm text-destructive">{fieldError("departmentId")}</p>
+              <p
+                id={`${fieldId}-department-error`}
+                role="alert"
+                className="text-sm text-destructive"
+              >
+                {fieldError("departmentId")}
+              </p>
             )}
           </div>
 
@@ -126,9 +147,15 @@ export function RuleForm({
             <input type="hidden" name="reason" value={reason} />
             <Select
               value={reason}
+              items={GATE_REASON_OPTIONS}
               onValueChange={(value) => changeReason(String(value) as GateReason)}
             >
-              <SelectTrigger id={`${fieldId}-reason`} className="w-full">
+              <SelectTrigger
+                id={`${fieldId}-reason`}
+                className="w-full"
+                aria-invalid={Boolean(fieldError("reason"))}
+                aria-describedby={fieldError("reason") ? `${fieldId}-reason-error` : undefined}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -140,7 +167,9 @@ export function RuleForm({
               </SelectContent>
             </Select>
             {fieldError("reason") && (
-              <p className="text-sm text-destructive">{fieldError("reason")}</p>
+              <p id={`${fieldId}-reason-error`} role="alert" className="text-sm text-destructive">
+                {fieldError("reason")}
+              </p>
             )}
           </div>
         </>
@@ -151,10 +180,16 @@ export function RuleForm({
         <input type="hidden" name="chain" value={isEmergency ? "hod" : chain} />
         <Select
           value={isEmergency ? "hod" : chain}
+          items={RULE_CHAIN_OPTIONS}
           disabled={isEmergency}
           onValueChange={(value) => setChain(String(value) as RuleChainValue)}
         >
-          <SelectTrigger id={`${fieldId}-chain`} className="w-full">
+          <SelectTrigger
+            id={`${fieldId}-chain`}
+            className="w-full"
+            aria-invalid={Boolean(fieldError("chain"))}
+            aria-describedby={fieldError("chain") ? `${fieldId}-chain-error` : undefined}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -177,7 +212,9 @@ export function RuleForm({
           </p>
         )}
         {fieldError("chain") && (
-          <p className="text-sm text-destructive">{fieldError("chain")}</p>
+          <p id={`${fieldId}-chain-error`} role="alert" className="text-sm text-destructive">
+            {fieldError("chain")}
+          </p>
         )}
       </div>
 
@@ -186,16 +223,30 @@ export function RuleForm({
           id={`${fieldId}-medical`}
           type="checkbox"
           name="requiresMedicalDocument"
-          defaultChecked={rule?.requires_medical_document ?? false}
-          className="mt-1 size-4 rounded border-input accent-primary"
+          defaultChecked={
+            state.submitted
+              ? state.submitted["requiresMedicalDocument"] !== undefined
+              : (rule?.requires_medical_document ?? false)
+          }
+          className="mt-1 size-5 shrink-0 rounded border-input accent-primary"
+          aria-invalid={Boolean(fieldError("requiresMedicalDocument"))}
+          aria-describedby={
+            fieldError("requiresMedicalDocument")
+              ? `${fieldId}-medical-hint ${fieldId}-medical-error`
+              : `${fieldId}-medical-hint`
+          }
         />
-        <div>
+        <div className="grid gap-1.5">
           <Label htmlFor={`${fieldId}-medical`}>Require a medical document</Label>
-          <p className="text-xs text-muted-foreground">
+          <p id={`${fieldId}-medical-hint`} className="text-xs text-muted-foreground">
             Students must attach at least one document when submitting this request type.
           </p>
           {fieldError("requiresMedicalDocument") && (
-            <p className="text-sm text-destructive">
+            <p
+              id={`${fieldId}-medical-error`}
+              role="alert"
+              className="text-sm text-destructive"
+            >
               {fieldError("requiresMedicalDocument")}
             </p>
           )}
@@ -211,15 +262,25 @@ export function RuleForm({
           min={1}
           max={720}
           required
-          defaultValue={rule?.pass_validity_hours ?? 12}
+          defaultValue={
+            state.submitted?.["passValidityHours"] ?? rule?.pass_validity_hours ?? 12
+          }
           className="sm:max-w-40"
+          aria-invalid={Boolean(fieldError("passValidityHours"))}
+          aria-describedby={
+            fieldError("passValidityHours")
+              ? `${fieldId}-validity-hint ${fieldId}-validity-error`
+              : `${fieldId}-validity-hint`
+          }
         />
-        <p className="text-xs text-muted-foreground">
+        <p id={`${fieldId}-validity-hint`} className="text-xs text-muted-foreground">
           The pass expires at the earlier of the trip end and this many hours after departure
           (1–720).
         </p>
         {fieldError("passValidityHours") && (
-          <p className="text-sm text-destructive">{fieldError("passValidityHours")}</p>
+          <p id={`${fieldId}-validity-error`} role="alert" className="text-sm text-destructive">
+            {fieldError("passValidityHours")}
+          </p>
         )}
       </div>
 

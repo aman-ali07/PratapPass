@@ -75,6 +75,14 @@ const RESULT_UI: Record<GateResult, ResultUi> = {
     detail: "The student has returned and the application is complete.",
     variant: "secondary",
   },
+  // Early scan: the pass is real, the window just has not opened (SM-03).
+  not_yet_valid: {
+    title: "Pass not yet valid — do not allow exit",
+    label: "Not yet valid",
+    detail:
+      "The departure window has not opened yet — do not allow exit before the listed start time.",
+    variant: "destructive",
+  },
   invalid_token: {
     title: "This pass is not recognised",
     label: "No pass found",
@@ -90,26 +98,10 @@ const RESULT_UI: Record<GateResult, ResultUi> = {
 };
 
 /**
- * `fn_gate_verify` (0011) folds "before valid_from" and "after expires_at" into
- * `expired`. Denying an early scan is correct, but the copy is not: a pass whose
- * window has not opened is not dead. Presentation only — the result vocabulary,
- * API and database stay unchanged.
+ * Every gate classification has exactly one presentation entry above; the
+ * result is decided in the database (0036), never re-derived from timestamps
+ * on the page.
  */
-function resultUiFor(verification: GateVerification): ResultUi {
-  if (
-    verification.result === "expired" &&
-    new Date(verification.pass.validFrom) > new Date()
-  ) {
-    return {
-      title: "Pass not yet valid — do not allow exit",
-      label: "Not yet valid",
-      detail:
-        "The departure window has not opened yet — do not allow exit before the listed start time.",
-      variant: "destructive",
-    };
-  }
-  return RESULT_UI[verification.result];
-}
 
 const EXIT_STATE_LABELS: Record<GatePassSummary["exitState"], string> = {
   not_exited: "Not exited",
@@ -239,7 +231,7 @@ export default async function VerifyPage({
   const resolved =
     verification && verification.result !== "invalid_token" ? verification : null;
   const passSummary = resolved?.pass ?? null;
-  const resultUi = verification ? resultUiFor(verification) : null;
+  const resultUi = verification ? RESULT_UI[verification.result] : null;
 
   const canRecordExit =
     isGateStaff &&
@@ -281,7 +273,9 @@ export default async function VerifyPage({
           reason, documents or health details.
         </p>
 
-        {recordedEvent && recordedResult && (
+        {/* A recording confirmation requires the pass reference the action
+            redirects with; `?recorded=…` alone must not claim an event. */}
+        {probe && recordedEvent && recordedResult && (
           <p
             role="status"
             className="mt-4 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary"
@@ -300,7 +294,7 @@ export default async function VerifyPage({
         )}
 
         {probeError && (
-          <Card className="mt-6 border-destructive/40">
+          <Card role="alert" className="mt-6 border-destructive/40">
             <CardHeader>
               <CardTitle className="text-base">Check the pass reference</CardTitle>
               <CardDescription>{probeError}</CardDescription>
@@ -309,7 +303,7 @@ export default async function VerifyPage({
         )}
 
         {verificationError && (
-          <Card className="mt-6 border-destructive/40">
+          <Card role="alert" className="mt-6 border-destructive/40">
             <CardHeader>
               <CardTitle className="text-base">Verification unavailable</CardTitle>
               <CardDescription>{verificationError}</CardDescription>
@@ -364,9 +358,13 @@ export default async function VerifyPage({
           </Card>
         )}
 
+        {/* The verdict header is a live region so a re-scan or a recorded gate event
+            that swaps the result in place is spoken. It wraps only the verdict text —
+            `status` is polite and atomic, and keeping the action buttons outside it
+            stops their pending states from being read aloud. */}
         {verification?.result === "invalid_token" && (
           <Card className="mt-6">
-            <CardHeader>
+            <CardHeader role="status">
               <div>
                 <Badge variant={RESULT_UI.invalid_token.variant}>
                   {RESULT_UI.invalid_token.label}
@@ -380,7 +378,7 @@ export default async function VerifyPage({
 
         {probe && resolved && passSummary && resultUi && (
           <Card className="mt-6">
-            <CardHeader>
+            <CardHeader role="status">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={resultUi.variant} className={resultUi.className}>
                   {resultUi.label}

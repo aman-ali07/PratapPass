@@ -29,7 +29,7 @@ export default function Error({
       />
       <main id="main-content" className="mx-auto w-full max-w-3xl flex-1 px-4 py-10">
         <h1 className="text-2xl font-semibold">Something went wrong</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p role="alert" className="mt-1 text-sm text-muted-foreground">
           The page could not be loaded. Try again; if it keeps happening, contact the
           administration office.
         </p>

@@ -8,6 +8,9 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "./tests/e2e",
+  // Clears the ephemeral rate-limit counters so repeated local runs are not
+  // throttled at sign-in (the limiter itself stays enforced).
+  globalSetup: "./tests/e2e/global-setup.ts",
   // The flows share seeded accounts and the database they mutate; parallel
   // workers would race on the same demo application rows.
   fullyParallel: false,
@@ -15,14 +18,28 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
-  timeout: 60_000,
-  expect: { timeout: 15_000 },
+  // A cold Turbopack compile can exceed 30s per route on this filesystem, and a
+  // sign-in Server Action also waits for the landing route's first render, so
+  // the assertion budget is sized for a real cold dev server, not a warm one.
+  timeout: 180_000,
+  expect: { timeout: 60_000 },
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    actionTimeout: 30_000,
+    navigationTimeout: 90_000,
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
+      // The HTTP contract suite needs no browser; it runs in its own project
+      // so a UI flow failure does not mask an API contract failure.
+      testIgnore: /api-contract\.spec\.ts/,
+    },
+    { name: "api", testMatch: /api-contract\.spec\.ts/ },
+  ],
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : {

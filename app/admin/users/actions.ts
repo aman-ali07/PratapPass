@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { type AdminActionState } from "@/lib/admin/form-state";
+import { type SubmittedFormValues, submittedValues } from "@/lib/form-values";
 import { generatePassword } from "@/lib/admin/password";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -41,8 +42,9 @@ function failure(
   fieldErrors: Record<string, string[]> = {},
   generatedPassword?: string,
   accountEmail?: string,
+  submitted?: SubmittedFormValues,
 ): AdminActionState {
-  return { status: "error", message, fieldErrors, generatedPassword, accountEmail };
+  return { status: "error", message, fieldErrors, generatedPassword, accountEmail, submitted };
 }
 
 function mapUserDbError(message: string): AdminActionState {
@@ -133,8 +135,12 @@ export async function createUserAction(
   _prevState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
+  const submitted = submittedValues(formData);
+  const fail = (message: string, fieldErrors: Record<string, string[]> = {}) =>
+    failure(message, fieldErrors, undefined, undefined, submitted);
+
   const session = await adminSession();
-  if (session.error) return session.error;
+  if (session.error) return { ...session.error, submitted };
   const { supabase } = session;
 
   const parsed = createUserSchema.safeParse({
@@ -146,7 +152,7 @@ export async function createUserAction(
     designation: String(formData.get("designation") ?? ""),
   });
   if (!parsed.success) {
-    return failure("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
+    return fail("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
   }
   const input = parsed.data;
 
@@ -158,17 +164,17 @@ export async function createUserAction(
     });
     if (error) {
       console.error("roll-number pre-check failed:", error.message, error.code);
-      return failure(GENERIC);
+      return fail(GENERIC);
     }
     if (!available) {
-      return failure("This roll number is already registered.", {
+      return fail("This roll number is already registered.", {
         rollNumber: ["Already in use."],
       });
     }
   }
 
   const client = serviceClient();
-  if (client.error) return client.error;
+  if (client.error) return { ...client.error, submitted };
   const { admin } = client;
 
   const password = generatePassword();
@@ -181,7 +187,7 @@ export async function createUserAction(
   });
 
   if (createError || !created.user) {
-    return mapCreateError(createError?.message ?? "unknown provisioning failure");
+    return { ...mapCreateError(createError?.message ?? "unknown provisioning failure"), submitted };
   }
   const userId = created.user.id;
 
@@ -205,11 +211,11 @@ export async function createUserAction(
         "user:",
         userId,
       );
-      return failure(
+      return fail(
         `The sign-in account was created but its profile could not be configured, and cleanup failed. Find ${input.email} under Users, set the role and department, then reset its password.`,
       );
     }
-    return mapUserDbError(profileError.message);
+    return { ...mapUserDbError(profileError.message), submitted };
   }
 
   revalidatePath("/admin/users");
@@ -227,8 +233,12 @@ export async function updateUserAction(
   _prevState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
+  const submitted = submittedValues(formData);
+  const fail = (message: string, fieldErrors: Record<string, string[]> = {}) =>
+    failure(message, fieldErrors, undefined, undefined, submitted);
+
   const session = await adminSession();
-  if (session.error) return session.error;
+  if (session.error) return { ...session.error, submitted };
   const { supabase } = session;
 
   const parsed = updateUserSchema.safeParse({
@@ -240,7 +250,7 @@ export async function updateUserAction(
     designation: String(formData.get("designation") ?? ""),
   });
   if (!parsed.success) {
-    return failure("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
+    return fail("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
   }
   const input = parsed.data;
 
@@ -252,7 +262,7 @@ export async function updateUserAction(
     p_roll_number: input.rollNumber,
     p_designation: input.designation,
   });
-  if (error) return mapUserDbError(error.message);
+  if (error) return { ...mapUserDbError(error.message), submitted };
 
   revalidatePath("/admin/users");
   revalidatePath(`/admin/users/${input.userId}`);

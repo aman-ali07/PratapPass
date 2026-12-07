@@ -73,7 +73,7 @@
   --accent-foreground: #1f1f1f;
   --destructive: #d10c0c;
   --border: #d9e2ef;
-  --input: #d9e2ef;
+  --input: #7d8ba1;
   --ring: #11498c;
   --chart-1: #11498c;
   --chart-2: #f7af2f;
@@ -107,9 +107,9 @@
   --muted-foreground: #8ca0b8;
   --accent: #11498c;
   --accent-foreground: #ffffff;
-  --destructive: #e51b23;
+  --destructive: #f87171;
   --border: #22334f;
-  --input: #22334f;
+  --input: #60749a;
   --ring: #f7af2f;
   --chart-1: #f7af2f;
   --chart-2: #11498c;
@@ -128,7 +128,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring/70;
   }
   body {
     @apply bg-background text-foreground;
@@ -138,7 +138,7 @@
   }
   a:focus-visible,
   [tabindex]:focus-visible {
-    @apply rounded-sm outline-none ring-3 ring-ring/50;
+    @apply rounded-sm outline-none ring-3 ring-ring/70;
   }
 }
 
@@ -215,6 +215,7 @@
   [data-slot="button"],
   [data-slot="input"],
   [data-slot="select-trigger"],
+  [data-slot="select-item"],
   [data-slot="textarea"] {
     min-height: 2.75rem;
   }

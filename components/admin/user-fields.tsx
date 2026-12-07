@@ -66,7 +66,7 @@ export function UserFields({
         <Input
           id={`${id}-fullName`}
           name="fullName"
-          defaultValue={fullName}
+          defaultValue={state.submitted?.["fullName"] ?? fullName}
           required
           maxLength={80}
           autoComplete="off"
@@ -162,7 +162,7 @@ export function UserFields({
           <Input
             id={`${id}-roll`}
             name="rollNumber"
-            defaultValue={rollNumber ?? ""}
+            defaultValue={state.submitted?.["rollNumber"] ?? rollNumber ?? ""}
             required
             maxLength={20}
             autoComplete="off"
@@ -190,7 +190,7 @@ export function UserFields({
           <Input
             id={`${id}-designation`}
             name="designation"
-            defaultValue={designation ?? ""}
+            defaultValue={state.submitted?.["designation"] ?? designation ?? ""}
             maxLength={80}
             autoComplete="off"
             placeholder="Assistant Professor"

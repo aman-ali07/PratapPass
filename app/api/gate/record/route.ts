@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { gateRecordResponseBody } from "@/lib/api/contracts";
 import { jsonError } from "@/lib/api/json-error";
 import { recordGateEvent } from "@/lib/gate/record";
 import {
@@ -58,16 +59,22 @@ export async function POST(request: Request) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, is_active")
     .eq("id", user.id)
     .maybeSingle();
-  if (profile?.role !== "security" && profile?.role !== "admin") {
+  if (
+    !profile ||
+    !profile.is_active ||
+    (profile.role !== "security" && profile.role !== "admin")
+  ) {
     return jsonError(403, "forbidden", "Only gate security may record events.");
   }
 
   try {
     const recording = await recordGateEvent(supabase, token, event);
-    return NextResponse.json({ result: recording.result }, { headers: NO_STORE });
+    return NextResponse.json(gateRecordResponseBody(recording), {
+      headers: NO_STORE,
+    });
   } catch (error) {
     console.error(
       "gate recording failed:",

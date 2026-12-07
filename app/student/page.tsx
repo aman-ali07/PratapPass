@@ -15,6 +15,7 @@ import { AppHeader } from "@/components/layout/app-header";
 import { DashboardPoll } from "@/components/student/dashboard-poll";
 import { REASON_LABELS, StatusBadge } from "@/components/student/status-badge";
 import { formatInstant } from "@/lib/format";
+import { userRoleLabel } from "@/lib/admin/users";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { landingPathForRole } from "@/lib/auth/landing";
 import { markNotificationsReadAction, signOutAction } from "./actions";
@@ -100,7 +101,9 @@ export default async function StudentDashboard({
         <h1 className="text-2xl font-semibold">My dashboard</h1>
         <DashboardPoll />
 
-        {submitted && (
+        {/* Only confirm a submission the database returned for THIS student —
+            a hand-edited or stale `?submitted=` must not render success. */}
+        {submitted && applications?.some((app) => app.id === submitted) && (
           <p
             role="status"
             className="mt-4 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary"
@@ -127,7 +130,7 @@ export default async function StudentDashboard({
         )}
 
         {error || !profile ? (
-          <Card className="mt-6">
+          <Card role="alert" className="mt-6">
             <CardHeader>
               <CardTitle className="text-base text-destructive">Profile unavailable</CardTitle>
               <CardDescription>
@@ -157,7 +160,7 @@ export default async function StudentDashboard({
               </p>
               <p>
                 <span className="text-sm text-muted-foreground">Role: </span>
-                <span className="font-medium">{profile.role}</span>
+                <span className="font-medium">{userRoleLabel(profile.role)}</span>
               </p>
               <p className="sm:col-span-2">
                 <span className="text-sm text-muted-foreground">Department: </span>
@@ -177,7 +180,7 @@ export default async function StudentDashboard({
           </CardHeader>
           <CardContent>
             {applicationsError ? (
-              <p className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-destructive">
                 Applications could not be loaded — try again shortly.
               </p>
             ) : applications?.length ? (
@@ -233,7 +236,7 @@ export default async function StudentDashboard({
           </CardHeader>
           <CardContent>
             {notificationsError ? (
-              <p className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-destructive">
                 Notifications could not be loaded — try again shortly.
               </p>
             ) : recentNotifications?.length ? (

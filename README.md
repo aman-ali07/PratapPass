@@ -209,7 +209,8 @@ A deeper, plain-language walkthrough of every module and function is in
 ```bash
 ./node_modules/.bin/supabase start
 ./node_modules/.bin/supabase db reset   # local only
-./scripts/test.sh                       # typecheck + lint + 35 tests
+./scripts/test.sh                       # typecheck + lint + Vitest suite
+npm run test:http                       # HTTP contract suite (needs the local stack + server)
 npm run build                           # production build
 ```
 
@@ -223,6 +224,9 @@ override with `SUPABASE_DB_URL`). It simulates PostgREST sessions with `set loca
 | `tests/rls.test.ts` | Five roles × eleven tables see exactly their scope; direct writes and role escalation are denied |
 | `tests/workflow.test.ts` | Submit → info request → answer → faculty → HOD → pass → exit → return → completed, plus denial probes |
 | `tests/qr-verify.test.ts` | Token derivation is owner/admin-only; anonymous verification never exposes medical data |
+| `tests/api-contract.test.ts` + `tests/api-handlers.test.ts` | Every route's wire schema, the eleven failure classes, ordering and leak guards |
+| `tests/rate-limit.integration.test.ts` | The real Postgres rate-limit counter: boundary, isolation, hashed keys, prune |
+| `tests/e2e/api-contract.spec.ts` | The same routes over real HTTP (`npm run test:http`) |
 
 CI is intentionally not configured. The same commands can run in any pipeline later.
 
@@ -234,6 +238,7 @@ CI is intentionally not configured. The same commands can run in any pipeline la
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | System design, routes, data flows, folder layout |
 | [`DATABASE.md`](DATABASE.md) | Schema, RLS matrix, state machine, migrations, functions |
 | [`API.md`](API.md) | Server action and route-handler contracts |
+| [`API_CONTRACT.md`](API_CONTRACT.md) | Machine-checkable HTTP contract: every endpoint's 11 attributes, consumer comparison, failure matrix |
 | [`SECURITY.md`](SECURITY.md) | Threat model, authorization, document privacy |
 | [`PRD.md`](PRD.md) | Product requirements and user stories |
 | [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) | Brand tokens, components, accessibility |
@@ -250,11 +255,18 @@ CI is intentionally not configured. The same commands can run in any pipeline la
   still required (KI-002).
 - **Landing page content is static.** `/` shows the product overview with sign-in and registration
   links, but there is no institutional notices or statistics feed yet (D-001 target).
-- **No email delivery.** Decisions and notifications are in-app only (KI-003).
+- **Email delivery is optional.** Resend is wired through `email_outbox`; without `RESEND_API_KEY`
+  notifications stay in-app and mail rows stay `pending` until a key is set (KI-003). On the Vercel
+  Hobby plan the outbox drains daily, not every five minutes — see `docs/GO_LIVE.md` Phase 5.5.
+- **Host is a decision, not a default.** Vercel Hobby is non-commercial by its terms; the
+  recommended free pilot host is Netlify (300-credit monthly cap), with the college's own server
+  preferred if IT can run it (D-026, `docs/GO_LIVE.md` Phase 5.6).
 - **Password-reset revocation is refresh-capability, not an instant cut-off.** Stored sessions are
   deleted before the new password applies, but a stateless access token already issued stays valid
   until its short TTL (KI-016, documented on the reset card).
-- **No rate limiting / bot protection** on public endpoints yet (KI-009).
+- **Rate limiting exists server-side** (Postgres fixed windows: auth, reset, sign-up, gate/verify).
+  Edge bot protection and per-user mutation buckets are optional hardening, not a missing feature
+  (KI-009).
 
 ## Contributing
 

@@ -40,7 +40,38 @@ test("a student can submit a gate-pass application", async ({ page }) => {
   await page.getByRole("button", { name: "Submit application" }).click();
 
   await expect(page).toHaveURL(/\/student\?submitted=/);
-  await expect(page.getByRole("status")).toContainText("Application received");
+  // The dashboard has two live regions (the poll status and this banner), so
+  // scope the assertion to the confirmation copy instead of bare role=status.
+  await expect(page.getByRole("status").filter({ hasText: "Application received" })).toBeVisible();
+});
+
+test("a failed application keeps what the student typed", async ({ page }) => {
+  // KI-032: React resets uncontrolled fields when the action resolves, so the
+  // action must return the submitted values for each field's defaultValue.
+  await signIn(page, STUDENT.email, STUDENT.password);
+  await page.goto("/student/apply");
+
+  await page.getByLabel("Reason", { exact: true }).click();
+  await page.getByRole("option", { name: "Personal" }).click();
+
+  const departure = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const expectedReturn = new Date(Date.now() + 30 * 60 * 60 * 1000);
+  const departureValue = localInputValue(departure);
+  const returnValue = localInputValue(expectedReturn);
+  await page.getByLabel("Departure at").fill(departureValue);
+  await page.getByLabel("Expected return").fill(returnValue);
+  // Two characters is below the schema's three-character minimum, so the server
+  // rejects the submission without needing a database fixture.
+  await page.getByLabel("Explanation").fill("ok");
+
+  await page.getByRole("button", { name: "Submit application" }).click();
+
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Please fix the highlighted fields." }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Explanation")).toHaveValue("ok");
+  await expect(page.getByLabel("Departure at")).toHaveValue(departureValue);
+  await expect(page.getByLabel("Expected return")).toHaveValue(returnValue);
 });
 
 test("a new student can register and lands on their dashboard", async ({ page }) => {

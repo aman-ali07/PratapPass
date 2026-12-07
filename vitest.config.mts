@@ -5,6 +5,9 @@ import { defineConfig } from "vitest/config";
 const root = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig({
+  // `tsconfig.json` uses `jsx: preserve` for Next's compiler; Vite must
+  // transform TSX itself when a test imports a server component.
+  oxc: { jsx: { runtime: "automatic" } },
   resolve: {
     alias: { "@": root },
   },

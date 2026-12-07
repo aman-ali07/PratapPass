@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { env } from "@/lib/env";
 import type { Database } from "@/lib/supabase/database.types";
+import { supabaseFetch } from "@/lib/supabase/fetch";
 
 /**
  * Service-role client (SECURITY.md §1/§7): bypasses RLS. Import ONLY in
@@ -19,5 +20,6 @@ export function createSupabaseAdminClient() {
   }
   return createClient<Database>(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: supabaseFetch },
   });
 }

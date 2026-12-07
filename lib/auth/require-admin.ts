@@ -23,11 +23,11 @@ export async function requireAdmin(nextPath: string) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, role, full_name")
+    .select("id, role, full_name, is_active")
     .eq("id", user.id)
     .maybeSingle();
 
-  if (profile?.role !== "admin") {
+  if (profile?.is_active !== true || profile?.role !== "admin") {
     redirect(landingPathForRole(profile?.role));
   }
 

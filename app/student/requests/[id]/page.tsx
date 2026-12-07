@@ -69,7 +69,7 @@ export default async function ApplicationDetailPage({
   const { data: application, error } = await supabase
     .from("gate_pass_applications")
     .select(
-      "id, reason, status, departure_at, expected_return_at, explanation, additional_info, submitted_at, decided_at, medical_documents(label, content_type, byte_size, uploaded_at), approval_steps(step_order, approver_role, status, decided_at), approval_actions(id, action, remarks, created_at, actor:profiles(full_name))",
+      "id, reason, status, departure_at, expected_return_at, explanation, additional_info, submitted_at, decided_at, medical_documents(id, label, content_type, byte_size, uploaded_at), approval_steps(step_order, approver_role, status, decided_at), approval_actions(id, action, remarks, created_at, actor:profiles(full_name))",
     )
     .eq("id", id)
     .maybeSingle();
@@ -221,8 +221,8 @@ export default async function ApplicationDetailPage({
           <CardHeader>
             <CardTitle className="text-base">Documents</CardTitle>
             <CardDescription>
-              Stored privately — reviewers see them through audited, short-lived
-              links only.
+              Stored privately — you and reviewing staff open them through
+              audited, short-lived links only.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -231,13 +231,27 @@ export default async function ApplicationDetailPage({
             ) : (
               <ol className="divide-y">
                 {application.medical_documents.map((doc) => (
-                  <li key={doc.label} className="py-2.5 first:pt-0">
-                    <p className="text-sm font-medium">{doc.label}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {CONTENT_TYPE_LABELS[doc.content_type] ?? doc.content_type} ·{" "}
-                      {formatBytes(doc.byte_size)} ·{" "}
-                      {formatInstant(doc.uploaded_at)}
-                    </p>
+                  <li
+                    key={doc.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0"
+                  >
+                    <span className="grid">
+                      <span className="text-sm font-medium">{doc.label}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {CONTENT_TYPE_LABELS[doc.content_type] ?? doc.content_type} ·{" "}
+                        {formatBytes(doc.byte_size)} ·{" "}
+                        {formatInstant(doc.uploaded_at)}
+                      </span>
+                    </span>
+                    <Button
+                      render={
+                        <a href={`/api/documents/${doc.id}`} target="_blank" rel="noopener" />
+                      }
+                      variant="outline"
+                      size="sm"
+                    >
+                      Preview
+                    </Button>
                   </li>
                 ))}
               </ol>

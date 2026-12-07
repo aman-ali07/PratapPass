@@ -21,7 +21,7 @@ export default function RegisterPage() {
       <main id="main-content" className="mx-auto grid w-full max-w-md flex-1 place-items-center px-4 py-10">
         <Card className="w-full">
           <CardHeader>
-            <CardTitle className="text-xl">Student registration</CardTitle>
+            <CardTitle as="h1" className="text-xl">Student registration</CardTitle>
             <CardDescription>
               Register with your roll number. Faculty, HOD, security and admin accounts are
               provisioned by the administration.

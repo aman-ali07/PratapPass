@@ -83,6 +83,7 @@ export function DecisionPanel({ applicationId }: { applicationId: string }) {
             rows={3}
             required
             maxLength={1000}
+            defaultValue={state.submitted?.["remarks"] ?? ""}
             placeholder={
               selected === "reject"
                 ? "State the reason for rejecting this request."

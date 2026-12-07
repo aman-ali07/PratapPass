@@ -31,7 +31,7 @@ export default async function ForgotPasswordPage({
       >
         <Card className="w-full">
           <CardHeader>
-            <CardTitle className="text-xl">Reset your password</CardTitle>
+            <CardTitle as="h1" className="text-xl">Reset your password</CardTitle>
             <CardDescription>
               Enter the email address you registered with and we will send a
               single-use reset link.

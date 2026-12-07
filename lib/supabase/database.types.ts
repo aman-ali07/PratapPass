@@ -602,7 +602,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "app_status": "submitted"|"under_review"|"additional_info_required"|"approved"|"rejected"|"completed","gate_reason": "medical"|"emergency"|"personal"|"other","step_status": "pending"|"approved"|"rejected"|"info_requested"|"cancelled","user_role": "student"|"faculty"|"hod"|"security"|"admin","verification_event": "exit"|"return"|"rejection","verification_result": "valid"|"expired"|"revoked"|"already_exited"|"already_returned"|"invalid_token"|"staff_rejected"
+            "app_status": "submitted"|"under_review"|"additional_info_required"|"approved"|"rejected"|"completed","gate_reason": "medical"|"emergency"|"personal"|"other","step_status": "pending"|"approved"|"rejected"|"info_requested"|"cancelled","user_role": "student"|"faculty"|"hod"|"security"|"admin","verification_event": "exit"|"return"|"rejection","verification_result": "valid"|"expired"|"revoked"|"already_exited"|"already_returned"|"invalid_token"|"staff_rejected"|"not_yet_valid"
           }
           CompositeTypes: {
             [_ in never]: never

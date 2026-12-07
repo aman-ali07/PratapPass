@@ -29,7 +29,7 @@ are not auto-loaded** — you must open the relevant one before working in its a
 | Routes, components, data flow | `ARCHITECTURE.md` |
 | Adding or upgrading a dependency | `TECH_STACK.md` |
 | Schema, migrations, RLS, triggers | `DATABASE.md`, `SECURITY.md` |
-| Route handlers, server actions, API contracts | `API.md` |
+| Route handlers, server actions, API contracts | `API.md`, `API_CONTRACT.md` |
 | Anything touching auth, roles, tokens, storage | `SECURITY.md` |
 | UI, styling, component design | `DESIGN_SYSTEM.md` |
 | Claiming a bug exists or a question is unresolved | `KNOWN_ISSUES.md` |

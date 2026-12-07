@@ -64,14 +64,18 @@ export function DepartmentForm({ department }: { department?: Department }) {
           <Input
             id={`${fieldId}-name`}
             name="name"
-            defaultValue={department?.name}
+            defaultValue={state.submitted?.["name"] ?? department?.name}
             required
             maxLength={80}
             autoComplete="off"
             placeholder="Computer Science & Engineering"
+            aria-invalid={Boolean(fieldError("name"))}
+            aria-describedby={fieldError("name") ? `${fieldId}-name-error` : undefined}
           />
           {fieldError("name") && (
-            <p className="text-sm text-destructive">{fieldError("name")}</p>
+            <p id={`${fieldId}-name-error`} role="alert" className="text-sm text-destructive">
+              {fieldError("name")}
+            </p>
           )}
         </div>
 
@@ -80,19 +84,26 @@ export function DepartmentForm({ department }: { department?: Department }) {
           <Input
             id={`${fieldId}-code`}
             name="code"
-            defaultValue={department?.code}
+            defaultValue={state.submitted?.["code"] ?? department?.code}
             required
             maxLength={12}
             autoComplete="off"
             className="uppercase"
             placeholder="CSE"
-            aria-describedby={`${fieldId}-code-hint`}
+            aria-invalid={Boolean(fieldError("code"))}
+            aria-describedby={
+              fieldError("code")
+                ? `${fieldId}-code-hint ${fieldId}-code-error`
+                : `${fieldId}-code-hint`
+            }
           />
           <p id={`${fieldId}-code-hint`} className="text-xs text-muted-foreground">
             2-12 characters: A-Z, 0-9 or hyphen.
           </p>
           {fieldError("code") && (
-            <p className="text-sm text-destructive">{fieldError("code")}</p>
+            <p id={`${fieldId}-code-error`} role="alert" className="text-sm text-destructive">
+              {fieldError("code")}
+            </p>
           )}
         </div>
       </div>

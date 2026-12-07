@@ -56,13 +56,16 @@ test("application is approved by faculty and HOD, then verified and recorded at 
   test.setTimeout(240_000);
   const suffix = `${Date.now()}`.slice(-8);
   const explanation = `E2E workflow ${suffix}: visiting family in Kanpur and returning the same evening.`;
-  const departure = nextWholeMinute(20);
 
   // 1) Seeded student submits a personal application. The seeded CSE override
   //    routes `personal` through faculty → HOD (the two-step chain). The pass
   //    window opens at the declared departure, so the gate scan waits for it.
   await signIn(page, STUDENT.email);
   await page.goto("/student/apply");
+  // Compute the departure only once the form is rendered: a cold Turbopack
+  // compile can take ~35s, and the server rejects a departure that has already
+  // passed by submit time. 60s of headroom covers the fill-and-submit window.
+  const departure = nextWholeMinute(60);
   await page.getByLabel("Reason", { exact: true }).click();
   await page.getByRole("option", { name: "Personal" }).click();
   await page.getByLabel("Departure at").fill(localInputValue(departure));
@@ -116,6 +119,8 @@ test("application is approved by faculty and HOD, then verified and recorded at 
   await expect(page.getByText("Valid pass — allow exit")).toBeVisible();
   await expect(page.getByText(passCode!)).toBeVisible();
   await page.getByRole("button", { name: "Record exit" }).click();
-  await expect(page.getByRole("status")).toContainText("Exit recorded.");
+  // The verdict header is also a live region (KI-034), so target the
+  // acknowledgement by its text instead of matching every role="status".
+  await expect(page.getByRole("status").filter({ hasText: "Exit recorded." })).toBeVisible();
   await expect(page.getByText("Exited", { exact: true }).first()).toBeVisible();
 });

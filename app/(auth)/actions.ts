@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 
 import { type AuthActionState } from "@/lib/auth/form-state";
+import { submittedValues } from "@/lib/form-values";
 import { landingPathForRole } from "@/lib/auth/landing";
 import { sanitizeRedirectPath } from "@/lib/auth/redirect";
 import {
@@ -30,6 +31,23 @@ import {
  * reach users raw (it can carry GoTrue/Postgres internals), so it is logged
  * server-side for diagnosis and replaced by a per-verb fallback.
  */
+/**
+ * Build a failed result that carries the submitted values, so the form can
+ * restore them with `defaultValue` after React resets it (KI-032).
+ */
+function failure(
+  message: string,
+  fieldErrors: Record<string, string[]> = {},
+  formData?: FormData,
+): AuthActionState {
+  return {
+    status: "error",
+    message,
+    fieldErrors,
+    submitted: formData ? submittedValues(formData) : undefined,
+  };
+}
+
 function friendlyAuthError(message: string, fallback: string): string {
   const known: Record<string, string> = {
     "User already registered": "An account with this email already exists — try signing in.",
@@ -63,11 +81,7 @@ export async function signUpStudent(
   });
 
   if (!parsed.success) {
-    return {
-      status: "error",
-      message: "Please fix the highlighted fields.",
-      fieldErrors: fieldErrorsFrom(parsed.error),
-    };
+    return failure("Please fix the highlighted fields.", fieldErrorsFrom(parsed.error), formData);
   }
   const input = parsed.data satisfies SignUpInput;
 
@@ -75,11 +89,7 @@ export async function signUpStudent(
   const fingerprint = callerFingerprint(await headers());
 
   if (await isRateLimited(`auth:signup:${fingerprint}`, RATE_LIMITS.signUp)) {
-    return {
-      status: "error",
-      message: RATE_LIMITED_MESSAGE,
-      fieldErrors: {},
-    };
+    return failure(RATE_LIMITED_MESSAGE, {}, formData);
   }
 
   // Roll numbers are unique across profiles; anon users cannot read profiles,
@@ -89,18 +99,10 @@ export async function signUpStudent(
     { candidate: input.rollNumber },
   );
   if (checkError) {
-    return {
-      status: "error",
-      message: "Could not verify the roll number — please try again.",
-      fieldErrors: {},
-    };
+    return failure("Could not verify the roll number — please try again.", {}, formData);
   }
   if (!available) {
-    return {
-      status: "error",
-      message: "This roll number is already registered.",
-      fieldErrors: { rollNumber: ["Already in use"] },
-    };
+    return failure("This roll number is already registered.", { rollNumber: ["Already in use"] }, formData);
   }
 
   const { data, error } = await supabase.auth.signUp({
@@ -110,11 +112,11 @@ export async function signUpStudent(
   });
 
   if (error) {
-    return {
-      status: "error",
-      message: friendlyAuthError(error.message, "The account could not be created — please try again."),
-      fieldErrors: {},
-    };
+    return failure(
+      friendlyAuthError(error.message, "The account could not be created — please try again."),
+      {},
+      formData,
+    );
   }
 
   // When email confirmation is enabled (cloud projects), signUp returns the
@@ -141,11 +143,7 @@ export async function signIn(
   });
 
   if (!parsed.success) {
-    return {
-      status: "error",
-      message: "Please fix the highlighted fields.",
-      fieldErrors: fieldErrorsFrom(parsed.error),
-    };
+    return failure("Please fix the highlighted fields.", fieldErrorsFrom(parsed.error), formData);
   }
   const input = parsed.data satisfies SignInInput;
 
@@ -162,21 +160,17 @@ export async function signIn(
     )) ||
     (await isRateLimited(`auth:signin:ip:${fingerprint}`, RATE_LIMITS.signInIp))
   ) {
-    return {
-      status: "error",
-      message: RATE_LIMITED_MESSAGE,
-      fieldErrors: {},
-    };
+    return failure(RATE_LIMITED_MESSAGE, {}, formData);
   }
 
   const { data, error } = await supabase.auth.signInWithPassword(input);
 
   if (error) {
-    return {
-      status: "error",
-      message: friendlyAuthError(error.message, "Sign-in failed — check your credentials and try again."),
-      fieldErrors: {},
-    };
+    return failure(
+      friendlyAuthError(error.message, "Sign-in failed — check your credentials and try again."),
+      {},
+      formData,
+    );
   }
 
   // Role-aware landing (KI-017): staff must not start on the student dashboard.
@@ -213,11 +207,7 @@ export async function requestPasswordReset(
   });
 
   if (!parsed.success) {
-    return {
-      status: "error",
-      message: "Please fix the highlighted fields.",
-      fieldErrors: fieldErrorsFrom(parsed.error),
-    };
+    return failure("Please fix the highlighted fields.", fieldErrorsFrom(parsed.error), formData);
   }
 
   const supabase = await createSupabaseServerClient();
@@ -230,7 +220,7 @@ export async function requestPasswordReset(
     )) ||
     (await isRateLimited(`auth:reset:ip:${fingerprint}`, RATE_LIMITS.passwordReset))
   ) {
-    return { status: "error", message: RATE_LIMITED_MESSAGE, fieldErrors: {} };
+    return failure(RATE_LIMITED_MESSAGE, {}, formData);
   }
 
   const redirectTo = `${env.NEXT_PUBLIC_SITE_URL}/auth/callback?next=${encodeURIComponent(

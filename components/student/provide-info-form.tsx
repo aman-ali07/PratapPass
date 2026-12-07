@@ -41,6 +41,7 @@ export function ProvideInfoForm({ applicationId }: { applicationId: string }) {
           rows={4}
           required
           maxLength={2000}
+          defaultValue={state.submitted?.["text"] ?? ""}
           placeholder="Answer the reviewer's question here — for example, attach context or give the missing details."
           aria-invalid={Boolean(answerError)}
           aria-describedby={answerError ? "info-answer-error" : undefined}

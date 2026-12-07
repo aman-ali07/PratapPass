@@ -35,9 +35,12 @@ export function ResetPasswordForm() {
           minLength={8}
           required
           aria-invalid={Boolean(fieldError("password"))}
+          aria-describedby={fieldError("password") ? "password-error" : undefined}
         />
         {fieldError("password") && (
-          <p className="text-xs text-destructive">{fieldError("password")}</p>
+          <p id="password-error" role="alert" className="text-xs text-destructive">
+            {fieldError("password")}
+          </p>
         )}
       </div>
 
@@ -51,9 +54,12 @@ export function ResetPasswordForm() {
           minLength={8}
           required
           aria-invalid={Boolean(fieldError("confirmPassword"))}
+          aria-describedby={fieldError("confirmPassword") ? "confirmPassword-error" : undefined}
         />
         {fieldError("confirmPassword") && (
-          <p className="text-xs text-destructive">{fieldError("confirmPassword")}</p>
+          <p id="confirmPassword-error" role="alert" className="text-xs text-destructive">
+            {fieldError("confirmPassword")}
+          </p>
         )}
       </div>
 

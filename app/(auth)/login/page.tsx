@@ -30,7 +30,7 @@ export default async function LoginPage({
       <main id="main-content" className="mx-auto grid w-full max-w-md flex-1 place-items-center px-4 py-10">
         <Card className="w-full">
           <CardHeader>
-            <CardTitle className="text-xl">Sign in</CardTitle>
+            <CardTitle as="h1" className="text-xl">Sign in</CardTitle>
             <CardDescription>
               Use the email address you registered with PratapPass.
             </CardDescription>

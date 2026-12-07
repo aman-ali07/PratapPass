@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { gateVerifyResponseBody } from "@/lib/api/contracts";
 import { jsonError } from "@/lib/api/json-error";
 import { verifyGatePass } from "@/lib/gate/verify";
 import {
@@ -52,24 +53,9 @@ export async function POST(request: Request) {
 
   try {
     const verification = await verifyGatePass(supabase, parsed.data.token);
-    return NextResponse.json(
-      {
-        result: verification.result,
-        pass:
-          verification.result === "invalid_token"
-            ? null
-            : {
-                holder_name: verification.pass.holderName,
-                department: verification.pass.department,
-                departure_window: {
-                  valid_from: verification.pass.validFrom,
-                  expires_at: verification.pass.expiresAt,
-                },
-                exit_state: verification.pass.exitState,
-              },
-      },
-      { headers: NO_STORE },
-    );
+    return NextResponse.json(gateVerifyResponseBody(verification), {
+      headers: NO_STORE,
+    });
   } catch (error) {
     console.error(
       "gate verify failed:",

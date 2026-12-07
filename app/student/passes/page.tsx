@@ -85,7 +85,7 @@ export default async function StudentPassesPage() {
           </CardHeader>
           <CardContent>
             {error ? (
-              <p className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-destructive">
                 Passes could not be loaded — try again shortly.
               </p>
             ) : passes?.length ? (

@@ -39,10 +39,14 @@ export async function recordGateEventAction(formData: FormData): Promise<void> {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, is_active")
     .eq("id", user.id)
     .maybeSingle();
-  if (profile?.role !== "security" && profile?.role !== "admin") {
+  if (
+    !profile ||
+    !profile.is_active ||
+    (profile.role !== "security" && profile.role !== "admin")
+  ) {
     redirect(`${verifyPath(token)}&error=forbidden`);
   }
 

@@ -49,8 +49,12 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
       <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
         {label}
       </dt>
-      <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
-      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+      <dd className="mt-1 text-2xl font-semibold tabular-nums">
+        {value}
+        {hint && (
+          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{hint}</span>
+        )}
+      </dd>
     </div>
   );
 }
@@ -155,7 +159,9 @@ export default async function AdminAnalyticsPage() {
         </CardHeader>
         <CardContent>
           {breakdownResult.error ? (
-            <p className="text-sm text-destructive">The breakdown could not be loaded.</p>
+            <p role="alert" className="text-sm text-destructive">
+              The breakdown could not be loaded.
+            </p>
           ) : byReason.length === 0 ? (
             <p className="text-sm text-muted-foreground">No applications yet.</p>
           ) : (
@@ -250,7 +256,9 @@ export default async function AdminAnalyticsPage() {
         </CardHeader>
         <CardContent>
           {overdueResult.error ? (
-            <p className="text-sm text-destructive">Overdue requests could not be loaded.</p>
+            <p role="alert" className="text-sm text-destructive">
+              Overdue requests could not be loaded.
+            </p>
           ) : overdue.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No request has passed its expected return time while undecided.

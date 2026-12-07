@@ -49,9 +49,14 @@ export function UserCreateForm({ departments }: { departments: DepartmentOption[
           maxLength={254}
           autoComplete="off"
           placeholder="faculty@mpgi.ac.in"
+          defaultValue={state.submitted?.["email"] ?? ""}
+          aria-invalid={Boolean(emailError?.length)}
+          aria-describedby={emailError?.length ? `${emailId}-error` : undefined}
         />
         {emailError?.length ? (
-          <p className="text-sm text-destructive">{emailError.join(" ")}</p>
+          <p id={`${emailId}-error`} role="alert" className="text-sm text-destructive">
+            {emailError.join(" ")}
+          </p>
         ) : null}
       </div>
 

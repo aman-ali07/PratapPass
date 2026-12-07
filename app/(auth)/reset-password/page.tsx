@@ -36,7 +36,7 @@ export default async function ResetPasswordPage() {
       >
         <Card className="w-full">
           <CardHeader>
-            <CardTitle className="text-xl">
+            <CardTitle as="h1" className="text-xl">
               {user ? "Set a new password" : "Link expired"}
             </CardTitle>
             <CardDescription>
@@ -52,7 +52,7 @@ export default async function ResetPasswordPage() {
               <p className="text-sm">
                 <Link
                   href="/forgot-password"
-                  className="text-primary underline-offset-4 hover:underline"
+                  className="text-primary underline underline-offset-4 hover:text-primary/80"
                 >
                   Request a new reset link
                 </Link>{" "}

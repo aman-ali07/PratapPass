@@ -168,7 +168,9 @@ begin
   perform pg_temp.expect_error(
     format('select public.fn_provide_info(%L, %L)',
       current_setting('test.app_id')::uuid, 'foreign answer'),
-    'Only the owning student may provide information',
+    -- The rule is "only the owner may answer"; the noun is product copy and is
+    -- changing (0032 makes staff applicants owners too). Pin the rule, not the noun.
+    'Only the owning % may provide information',
     'foreign student cannot answer');
 end $$;
 

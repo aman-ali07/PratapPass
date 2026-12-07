@@ -16,6 +16,13 @@ export async function sendEmail(input: {
   to: string;
   subject: string;
   text: string;
+  /**
+   * KI-035: the outbox row id, forwarded as Resend's `Idempotency-Key`. The
+   * claim CAS stops two overlapping pump runs, but it cannot protect the gap
+   * between "provider accepted the mail" and "row marked sent" — a crash there
+   * would resend on the next run. The provider deduplicates the retry for 24h.
+   */
+  idempotencyKey?: string;
 }): Promise<EmailResult> {
   if (!env.RESEND_API_KEY) {
     return { ok: false, error: "RESEND_API_KEY is not configured" };
@@ -24,13 +31,16 @@ export async function sendEmail(input: {
     return { ok: false, error: "EMAIL_FROM is not configured" };
   }
 
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${env.RESEND_API_KEY}`,
+    "Content-Type": "application/json",
+  };
+  if (input.idempotencyKey) headers["Idempotency-Key"] = input.idempotencyKey;
+
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify({
         from: env.EMAIL_FROM,
         to: [input.to],

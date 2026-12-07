@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { type ApplicationActionState } from "@/lib/application/form-state";
+import { submittedValues } from "@/lib/form-values";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { fieldErrorsFrom } from "@/lib/validation/field-errors";
 import { decisionSchema } from "@/lib/validation/decision";
@@ -43,16 +44,24 @@ export async function decideApplicationAction(
   _prevState: ApplicationActionState,
   formData: FormData,
 ): Promise<ApplicationActionState> {
+  // Carries the submitted values on failure so the remarks survive React's
+  // form reset (KI-032).
+  const fail = (
+    message: string,
+    fieldErrors: Record<string, string[]> = {},
+  ): ApplicationActionState => ({
+    status: "error",
+    message,
+    fieldErrors,
+    submitted: submittedValues(formData),
+  });
+
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    return {
-      status: "error",
-      message: "Your session expired — sign in and try again.",
-      fieldErrors: {},
-    };
+    return fail("Your session expired — sign in and try again.");
   }
 
   const parsed = decisionSchema.safeParse({
@@ -61,11 +70,10 @@ export async function decideApplicationAction(
     remarks: String(formData.get("remarks") ?? "") || undefined,
   });
   if (!parsed.success) {
-    return {
-      status: "error",
-      message: "The decision could not be recorded as submitted.",
-      fieldErrors: fieldErrorsFrom(parsed.error),
-    };
+    return fail(
+      "The decision could not be recorded as submitted.",
+      fieldErrorsFrom(parsed.error),
+    );
   }
   const { applicationId, action, remarks } = parsed.data;
 
@@ -82,15 +90,14 @@ export async function decideApplicationAction(
     }
     // Match the fn's copy for the remarks cases so the resolution is doable in
     // the form itself; every other known message surfaces as given.
-    return {
-      status: "error",
-      message: KNOWN_MESSAGES.has(message)
+    return fail(
+      KNOWN_MESSAGES.has(message)
         ? message
         : isStaleStateMessage(message)
           ? STALE_MESSAGE
           : "The decision could not be recorded — try again, or contact the administration office.",
-      fieldErrors: message.includes("Remarks") ? { remarks: [message] } : {},
-    };
+      message.includes("Remarks") ? { remarks: [message] } : {},
+    );
   }
 
   const detailPath = `/approver/requests/${applicationId}`;

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import type { CronEmailOutboxResponseBody } from "@/lib/api/contracts";
+import { jsonError } from "@/lib/api/json-error";
 import { isAuthorizedCron } from "@/lib/cron/auth";
 import { sendEmail } from "@/lib/email/resend";
 import { env } from "@/lib/env";
@@ -11,22 +13,18 @@ const BATCH_SIZE = 20;
 const MAX_ATTEMPTS = 5;
 
 /**
- * Drains `email_outbox` through Resend (KI-003). Vercel cron invokes it every
- * five minutes; the shared secret prevents anonymous use of the service-role
- * client behind it. Failures stay pending until MAX_ATTEMPTS, then stop.
+ * Drains `email_outbox` through Resend (KI-003). The Vercel cron schedule is
+ * daily on the Hobby plan (`vercel.json`); an external 5-minute scheduler can
+ * call the same route with the secret. The shared secret prevents anonymous use
+ * of the service-role client behind it. Failures stay pending until
+ * MAX_ATTEMPTS, then stop.
  */
 async function drainOutbox(request: Request) {
   if (!isAuthorizedCron(request)) {
-    return NextResponse.json(
-      { error: { code: "unauthorized", message: "Cron secret required." } },
-      { status: 401 },
-    );
+    return jsonError(401, "unauthorized", "Cron secret required.");
   }
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
-    return NextResponse.json(
-      { error: { code: "email_not_configured", message: "Resend is not configured." } },
-      { status: 503 },
-    );
+    return jsonError(503, "email_not_configured", "Resend is not configured.");
   }
 
   const admin = createSupabaseAdminClient();
@@ -39,10 +37,7 @@ async function drainOutbox(request: Request) {
 
   if (error) {
     console.error("email outbox read failed:", error.message, error.code);
-    return NextResponse.json(
-      { error: { code: "internal_error", message: "Could not read the outbox." } },
-      { status: 500 },
-    );
+    return jsonError(500, "internal_error", "Could not read the outbox.");
   }
 
   let sent = 0;
@@ -72,6 +67,9 @@ async function drainOutbox(request: Request) {
       to: row.recipient_email,
       subject: row.subject,
       text: row.body,
+      // Stable per outbox row: a retry after a failed mark-sent (crash, 5xx)
+      // is deduplicated by Resend instead of delivering twice (KI-035).
+      idempotencyKey: row.id,
     });
 
     if (result.ok) {
@@ -108,11 +106,12 @@ async function drainOutbox(request: Request) {
     console.error("rate-limit prune failed:", pruneError.message, pruneError.code);
   }
 
-  return NextResponse.json({
+  const body: CronEmailOutboxResponseBody = {
     processed: pending?.length ?? 0,
     sent,
     failed,
-  });
+  };
+  return NextResponse.json(body);
 }
 
 export const GET = drainOutbox;

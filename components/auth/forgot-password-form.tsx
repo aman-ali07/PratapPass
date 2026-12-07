@@ -44,9 +44,15 @@ export function ForgotPasswordForm() {
           type="email"
           autoComplete="email"
           required
+          defaultValue={state.submitted?.["email"] ?? ""}
           aria-invalid={Boolean(emailError)}
+          aria-describedby={emailError ? "email-error" : undefined}
         />
-        {emailError && <p className="text-xs text-destructive">{emailError}</p>}
+        {emailError && (
+          <p id="email-error" role="alert" className="text-xs text-destructive">
+            {emailError}
+          </p>
+        )}
       </div>
 
       <Button type="submit" disabled={pending} className="w-full">
@@ -55,7 +61,7 @@ export function ForgotPasswordForm() {
 
       <p className="text-center text-sm text-muted-foreground">
         Remembered it?{" "}
-        <Link href="/login" className="text-primary underline-offset-4 hover:underline">
+        <Link href="/login" className="text-primary underline underline-offset-4 hover:text-primary/80">
           Back to sign in
         </Link>
       </p>
