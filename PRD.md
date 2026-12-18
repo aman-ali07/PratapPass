@@ -25,8 +25,9 @@ requests with secure medical document handling.
 | User | Context |
 |---|---|
 | Student (day scholar) | Registered by roll number; declares residency at signup; applies for gate passes |
-| Student (hosteller) | Registered the same way, but **not** eligible for a college gate pass (hostel outings are the warden's authority) |
+| Student (hosteller) | Registered the same way; applies too, and the warden or the HOD decides the request |
 | Faculty / Department approver | Reviews and decides department requests; may also apply for their own gate pass |
+| Warden | Campus-wide reviewer for hosteller requests (a warden step may also be decided by the applicant's HOD) |
 | HOD / Administrator (admin) | Oversees system; manages people, departments, rules; analytics; also acts as final approval step in the chain |
 | Security / Gate staff | Verifies approved passes at campus exit/entry |
 
@@ -34,8 +35,9 @@ requests with secure medical document handling.
 
 ### In scope
 - Digital gate-pass application (reasons: **medical, emergency, personal, other**)
-- **Eligibility**: gate passes for day-scholar students and teaching staff (faculty/HOD); hosteller
-  students are refused because their hostel warden owns outing approval. Residency is declared at
+- **Eligibility**: gate passes for students of either residency and teaching staff (faculty/HOD). A
+  day scholar follows Faculty → HOD; a hosteller's request is decided by **either** the warden or the
+  applicant's HOD (0042). Residency is declared at
   student signup and can be corrected by an administrator; the rule is enforced server-side in
   `fn_submit_application`, re-checked at pass issuance and at the gate, and an admin correction that
   makes a student ineligible revokes unused passes and closes in-flight applications (0033).
@@ -61,9 +63,9 @@ requests with secure medical document handling.
 
 ### Student
 - **ST-1** — As a student, I can register with my **roll number + email + password** so that my applications are tied to my institutional identity.
-  *AC:* roll number required and unique; **residency (day scholar / hosteller) required at signup and editable by an admin**; department resolved via roll-prefix map or left "Unassigned"; staff roles cannot be self-granted.
+  *AC:* roll number required and unique; **residency (day scholar / hosteller) required at signup and editable by an admin**; **department chosen from the admin-maintained list at signup (S-01/`0040`), editable by an admin** — automatic roll-prefix derivation is still pending (KI-001); staff roles cannot be self-granted.
 - **ST-2** — As a student, I can submit an application with reason, departure date/time, expected return time, and explanation.
-  *AC:* **only day scholars may submit — a hosteller, or a student whose residency is not on file, is refused with actionable copy**; forms validated server-side; medical uploads shown/conditioned on the reason or document requirement rule; submission lands in the approver queue and notifies them.
+  *AC:* **any student with a recorded residency may submit — a student whose residency is not on file is refused with actionable copy**; a hosteller's request carries a single warden step, decidable by the warden or the HOD; forms validated server-side; medical uploads shown/conditioned on the reason or document requirement rule; submission lands in the approver queue and notifies them.
 - **ST-3** — As a student, I can upload prescriptions/reports (PDF, JPG, PNG) only to my own application.
   *AC:* allowed mime + ≤4 MB per file (server-mediated upload — D-016); files land in a private bucket; direct bucket access is impossible for students; access is via server-minted signed URLs and is audit-logged.
 - **ST-4** — As a student, I can see the live status and full approval timeline of my applications and read approver remarks.

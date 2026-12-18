@@ -31,7 +31,9 @@ test("an admin lands on the admin console, not the student portal", async ({ pag
   await signIn(page, ADMIN.email, ADMIN.password);
 
   await expect(page).toHaveURL(/\/admin(\/departments)?$/);
-  await expect(page.getByRole("heading", { name: "Departments" })).toBeVisible();
+  // `/admin` is the setup checklist (S-14); the console sections live under it.
+  await expect(page.getByRole("heading", { name: "Setup" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Admin sections" })).toBeVisible();
 });
 
 test("bad credentials produce one generic error", async ({ page }) => {

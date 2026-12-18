@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
+import { InstallPrompt } from "@/components/pwa/install-prompt";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -93,29 +94,52 @@ export default function Home() {
               HODs decide through a configurable chain, and security verifies a QR pass at the gate.
               Every decision and gate event is recorded.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Button
-                render={<Link href="/login" />}
-                size="lg"
-                className="bg-brand-gold-gradient px-5 text-accent-foreground hover:brightness-105 focus-visible:ring-primary-foreground/60"
-              >
-                Sign in to your portal
-              </Button>
-              <Button
-                render={<Link href="/register" />}
-                variant="outline"
-                size="lg"
-                className="border-primary-foreground/40 bg-transparent px-5 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
-              >
-                Create a student account
-              </Button>
+            <div className="mt-8 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border border-primary-foreground/20 bg-primary-foreground/5 p-4">
+                <p className="text-sm font-semibold">Students</p>
+                <p className="mt-1 text-sm text-primary-foreground/75">
+                  Register once with your roll number and email, then apply online and track every
+                  decision.
+                </p>
+                <Button
+                  render={<Link href="/register" />}
+                  size="lg"
+                  className="mt-3 bg-brand-gold-gradient px-5 text-accent-foreground hover:brightness-105 focus-visible:ring-primary-foreground/60"
+                >
+                  Create a student account
+                </Button>
+              </div>
+
+              <div className="rounded-lg border border-primary-foreground/20 bg-primary-foreground/5 p-4">
+                <p className="text-sm font-semibold">Faculty, HOD, security &amp; admin</p>
+                <p className="mt-1 text-sm text-primary-foreground/75">
+                  No self-registration — sign in with the account the administration provisioned for
+                  you.
+                </p>
+                <Button
+                  render={<Link href="/login" />}
+                  variant="outline"
+                  size="lg"
+                  className="mt-3 border-primary-foreground/40 bg-transparent px-5 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                >
+                  Sign in to your portal
+                </Button>
+              </div>
             </div>
-            <p className="mt-4 text-sm text-primary-foreground/60">
-              Students register with their roll number and email. Staff accounts are provisioned by
-              the administration.
+            <p className="mt-3 text-sm text-primary-foreground/60">
+              Already have an account?{" "}
+              <Link
+                href="/login"
+                className="font-medium underline underline-offset-4 hover:text-primary-foreground"
+              >
+                Sign in
+              </Link>{" "}
+              — students and staff use the same sign-in.
             </p>
           </div>
         </section>
+
+        <InstallPrompt />
 
         <section aria-labelledby="flow-heading" className="mx-auto w-full max-w-5xl px-4 py-14">
           <h2 id="flow-heading" className="text-2xl font-semibold">

@@ -84,6 +84,8 @@ export const IDS = {
   hodCse: "00000000-0000-0000-0000-000000000004",
   security: "00000000-0000-0000-0000-000000000005",
   admin: "00000000-0000-0000-0000-000000000006",
+  studentHostel: "00000000-0000-0000-0000-000000000007",
+  warden: "00000000-0000-0000-0000-000000000008",
   deptCse: "00000000-0000-0000-0000-000000000101",
   deptEce: "00000000-0000-0000-0000-000000000102",
   appCseMedical: "00000000-0000-0000-0000-000000002001",
@@ -99,6 +101,8 @@ export const SEED_UIDS = [
   IDS.hodCse,
   IDS.security,
   IDS.admin,
+  IDS.studentHostel,
+  IDS.warden,
 ];
 
 /** Fail fast with an actionable message when the local DB was not seeded. */

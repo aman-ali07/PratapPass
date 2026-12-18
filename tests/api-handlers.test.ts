@@ -156,6 +156,7 @@ const domainPass = {
   expiresAt: "2026-01-01T08:00:00Z",
   revokedAt: null,
   exitState: "not_exited" as const,
+  residency: "hosteller" as const,
 };
 
 beforeEach(() => {

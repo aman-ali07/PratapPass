@@ -5,6 +5,16 @@ begin;
 \ir _helpers.sql
 \ir _vars.sql
 
+-- Scenario precondition: the demo admin must be the only active administrator,
+-- otherwise "last active admin" cannot be exercised. A dev stack can also hold
+-- a manually created or smoke-seeded admin; park any extra one for the duration
+-- of this transaction (the ROLLBACK restores it, so the demo DB is unchanged).
+update public.profiles
+   set is_active = false
+ where role = 'admin'
+   and is_active
+   and id <> :'admin';
+
 select set_config('test.admin', :'admin', true) as _ \gset
 select set_config('test.student_cse', :'studentCse', true) as _ \gset
 select set_config('test.student_ece', :'studentEce', true) as _ \gset

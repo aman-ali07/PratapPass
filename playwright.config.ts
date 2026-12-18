@@ -21,14 +21,16 @@ export default defineConfig({
   // A cold Turbopack compile can exceed 30s per route on this filesystem, and a
   // sign-in Server Action also waits for the landing route's first render, so
   // the assertion budget is sized for a real cold dev server, not a warm one.
-  timeout: 180_000,
+  timeout: 240_000,
   expect: { timeout: 60_000 },
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     actionTimeout: 30_000,
-    navigationTimeout: 90_000,
+    // A cold Turbopack route compile on this filesystem has been measured at
+    // 30–110s; 90s cut off the first visit to an uncompiled route.
+    navigationTimeout: 150_000,
   },
   projects: [
     {

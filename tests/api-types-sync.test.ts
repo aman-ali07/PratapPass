@@ -56,11 +56,13 @@ const DEPARTURE_WINDOW_TO_DOMAIN = {
 
 /**
  * Fields the domain carries but the anonymous wire body must never include
- * (D-018: the 24-bit pass code and the revocation timestamp stay internal).
+ * (D-018: the 24-bit pass code and the revocation timestamp stay internal;
+ * residency is gate-side context, not part of the anonymous contract).
  */
 const OMITTED_FROM_WIRE = [
   "passCode",
   "revokedAt",
+  "residency",
 ] as const satisfies readonly (keyof GatePassSummary)[];
 
 type CoveredDomainField =
@@ -99,6 +101,7 @@ const samplePass: GatePassSummary = {
   expiresAt: "2026-01-01T08:00:00Z",
   revokedAt: null,
   exitState: "not_exited",
+  residency: "hosteller",
 };
 
 const sampleVerification: GateVerification = { result: "valid", pass: samplePass };

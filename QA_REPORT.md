@@ -3211,3 +3211,387 @@ token, and both cron routes refusing a missing or wrong secret.
   references to `psql`/`DB_URL`/`helpers`), so they cannot cause it. The ledger drift itself is
   unresolved — a local `supabase db reset` (destructive, not run here) is the fix.
 
+
+
+## 36. End-to-end journey QA — every role, in a real browser (2026-12-08)
+
+Objective: prove the product the way a person uses it. Previous sections verified functions, policies,
+contracts and state machines in isolation; none of them proved that a *journey* — sign in, submit,
+get a decision, walk out of the gate — completes in a browser against the live local stack with the
+resulting data surviving a reload. This section adds that layer: 18 journeys across all six actors,
+written as reusable Playwright specs on the existing harness, and run against real Postgres, real
+GoTrue, real Mailpit and the dev server.
+
+**Environment actually used:** Next `15.5.28` dev server on `http://localhost:3000`; local Supabase
+CLI `2.121.0` (Postgres `127.0.0.1:54322`, REST/Auth `:54321`, Mailpit `:54324`); Node `24.23.0`;
+`@playwright/test` `1.65.x`, Chromium, `workers: 1` (the journeys share demo rows, so parallel
+workers would race them). No mocked network, no seeded cookies: every role switch goes through the
+real sign-in form.
+
+### 36.1 Actors and the surfaces each one may reach
+
+| Actor | Lands on | Journeys that must work | Must not reach |
+|---|---|---|---|
+| Visitor (anonymous) | `/` | register, sign in, request a reset, open a QR **link**, read the marketing page | any portal; classify a human `MPGI-` code on `/verify` (D-018) |
+| Student | `/student` | submit an application, answer an information request, follow own request to its detail page, open own pass and QR, recover a password | decide any step; read another student's row; record gate events |
+| Faculty | `/approver/requests` | decide **step 1** of their own department, read `/approver/history` | decide as HOD, decide out of department, see the gate console's recording controls |
+| HOD | `/approver/requests` | decide the HOD step, including the HOD-only emergency chain | skip a pending faculty step when the rule requires it |
+| Security | `/verify` | classify any code or token, record `exit` / `return` / `rejection` | see the reason, medical documents or health details; open any admin surface |
+| Admin | `/admin` | departments, users (provision / edit / reset / deactivate), approval rules, analytics, audit, documents | — (admin is the top of the tree; §33 already pinned its authorization) |
+
+### 36.2 The harness
+
+`tests/e2e/fixtures.ts` (new) holds everything the journeys share, so each spec reads as a workflow
+rather than as setup:
+
+| Helper | Why it exists |
+|---|---|
+| `ACCOUNTS`, `DEMO_PASSWORD` | The six seeded local demo identities (`supabase/seed.sql`). No non-demo credential is in the file. |
+| `signIn` | Fills the real form and waits for the URL to **leave** `/login`. It deliberately does not wait for a "Sign out" button: `/student/requests` has no such control, and the server action always navigates once cookies land. It also preserves `/login?next=…` when the browser was just bounced there, otherwise the deep-link journey would lose its own redirect target. |
+| `signOut` | Handles all three shapes of the header: normal portal, record-detail pages that trade the control for a back link, and pages whose shell is still streaming after a redirect (§36.5 item 1). |
+| `submitApplication` | Drives the real apply form (`reason`, `departure`, `expected return`, `explanation`), computes the departure *after* the form renders (a cold compile can make a pre-computed time past), and returns the new row id from the confirmation redirect. |
+| `localInputValue`, `nextWholeMinute`, `waitForValidFrom` | `datetime-local` needs `YYYY-MM-DDTHH:mm`, and a pass only verifies from its declared departure minute — the gate journeys wait on that instant instead of guessing. |
+| `clearRateLimits` | Deletes the ephemeral `auth:%` counters. The limiter (10 attempts / 5 min per account) stays enforced and has its own coverage in `tests/rate-limit.integration.test.ts`; without this a suite that legitimately signs in more than ten times per account fails on the eleventh. |
+| `uniqueSuffix`, `newestPassCode` | Collision-free names for created records; reading a pass code back from the list. |
+
+Specs: `visitor.spec.ts` (7), `student-journey.spec.ts` (3), `approver-journey.spec.ts` (2),
+`security-journey.spec.ts` (2), `admin-journey.spec.ts` (4).
+
+### 36.3 The journeys and what each one proves
+
+| # | Journey (spec) | What is asserted, beyond "the page loaded" |
+|---|---|---|
+| 1 | Visitor reaches sign-in and registration from the landing page | Both links resolve; the register form exposes the roll-number, residency and password fields. |
+| 2 | A protected deep link returns the visitor to the page they asked for | `/login?next=…` is preserved through the bounce, and after sign-in the browser is on the requested path — not a generic portal home. |
+| 3 | A new student registers, keeps the session across a refresh, signs out and back in | The new row exists server-side (refresh keeps the session), sign-out really ends it (the next portal hit bounces to `/login`), and the same credentials sign in again. |
+| 4 | An unusable reset link explains itself | A malformed/expired link renders an explanation and a route forward, not a dead form. |
+| 5 | A reset request answers generically for a real address | The response is identical for a real address (no account enumeration). |
+| 6 | Recovery through the emailed link | The Mailpit message's link is followed, a new password is set, and sign-in with it succeeds — this is the journey that exposed the redirect defect in §36.4. |
+| 7 | A used reset link is refused after the password changes | The same link is rejected once the password has rotated, so a relayed email cannot replay. |
+| 8 | A submitted application is consistent across dashboard, list, detail and reload | One row, one status (`Awaiting review`), the same explanation and the queued chain (`Step 1 · Faculty review`) on all three surfaces and after a hard reload — i.e. the data is read back from Postgres, not from client state. |
+| 9 | A completed seeded application and its pass are reachable and consistent | The approved request exposes its issued pass, and the pass page keeps the same code and window after a reload. |
+| 10 | A student cannot open another student's application by URL | The not-found boundary renders and the foreign request's explanation copy is absent, so RLS — not an `if` in the view — is what stops the read. |
+| 11 | Information request round trip → faculty → HOD | Faculty asks for details, the student answers, the state returns to review, faculty approves step 1, HOD approves the final step, a pass is issued, and `/approver/history` shows both decisions with their remarks for that application. |
+| 12 | A rejected application disappears and explains itself | The reason is visible to the student, the row is gone from the faculty queue, and `psql` proves **zero** `gate_passes` rows exist for it — a UI-only assertion could not prove absence. |
+| 13 | A pass code is classifiable only by gate staff | `MPGI-100F0A` is refused to a visitor **and** to a signed-in student with the same opaque copy, no `Holder` field and no recording control; the same code classifies normally for security staff. |
+| 14 | Emergency pass completes the gate loop | Approve → verify → record exit → a second exit is refused as already recorded → record return → the application reaches `completed` and a further scan says the trip is complete. Uses the HOD-only emergency chain, so it needs one approver, but exercises the same `fn_gate_record` path. |
+| 15 | Department create → rename → delete | Created with a valid `CODE`, renamed, deletion refused **while a rule references it**, then allowed after the rule is removed — and the seed departments are untouched afterwards. |
+| 16 | Provisioned account → profile edit → password reset → deactivate → reactivate | The one-time password shown in the console actually signs in; the admin's profile edit persists across a reload; the old password is then refused while the new one works; deactivation blocks sign-in with the named message and leaves the row in place; reactivation restores the same credential. |
+| 17 | Rule edit round-trips, is audited, consoles render real data | Changing a rule's validity from 12 h to 9 h survives a reload, appears in the audit trail, and the analytics and documents consoles render rows rather than placeholders; the rule is restored to 12 h. |
+| 18 | The admin console is closed to other roles | Faculty, HOD, security and student sessions each bounce to `/login?next=…` for `/admin`, `/admin/users`, `/admin/rules` and a deep `/admin/users/[id]`. |
+
+### 36.4 Product defect found by these journeys (fixed)
+
+**A password-recovery link silently lost its destination.** GoTrue replaces `redirect_to` with
+`site_url` unless the target is allow-listed, so `/auth/callback?next=/reset-password` was rewritten
+to the bare site root: the student clicked the emailed link and landed on the home page with no way
+to set a password. Journey 6 could not complete at all.
+
+Fix (`supabase/config.toml`, no application code):
+
+```toml
+additional_redirect_urls = ["http://localhost:3000/**", "http://127.0.0.1:3000/**"]
+```
+
+Verified after a local stack restart: the auth container reports
+`GOTRUE_URI_ALLOW_LIST=http://localhost:3000/**,http://127.0.0.1:3000/**`, and a `/recover` request
+now keeps `redirect_to=http://localhost:3000/auth/callback?next=%2Freset-password`. Journeys 6 and 7
+pass with it and are the regression test for it.
+
+This is the only product-side change the effort required. Everything else below was the harness
+being wrong, not the app.
+
+### 36.5 Harness defects found while getting to green (each one was a false signal)
+
+A green suite is only worth the failures it explains, so the test-side bugs are recorded too:
+
+1. **`signOut` probed with no wait.** It called `count()` immediately and concluded "this page has no
+   control", which is wrong on any page whose body is still streaming after a redirect. In one run it
+   failed three journeys (`/verify` right after a fresh staff sign-in, `/student` right after
+   registration). Now it waits briefly for the control, then falls back to the portal home (with
+   `/verify` added to that map). This is a harness bug: the control was always there, just later.
+2. **Status copy guessed.** The badge for `submitted` is **"Awaiting review"**, not "Pending"; after a
+   student answers an information request the state is `under_review` → **"Under review"**. The tests
+   now read the copy from `components/student/status-badge.tsx`'s own vocabulary.
+3. **Chain copy guessed.** The seeded chain label is **"Faculty review"** (`STEP_ROLE_LABELS`), not
+   "Faculty".
+4. **Strict-mode collisions are real product duplication, not test noise.** The dashboard renders the
+   same `href` twice (the request row and its notification), and a remark appears both in the amber
+   "needs your input" panel and in the decision history. The tests now scope by `hasText` or use
+   `.first()` with a comment saying why the copy appears twice.
+5. **A `fill()` before the streamed form commits is silently discarded.** On the admin rule page the
+   value was typed before React hydrated the form and the server rendered the original value over it.
+   The test now waits for the detail heading and `toHaveValue("9")`, submits, and verifies by reload.
+6. **"First row in the list" is not "my row".** Journeys add rows to shared lists, so every assertion
+   matches the specific code/id (pass code from `psql`, application id from the confirmation
+   redirect) instead of the first element.
+7. **Confirm buttons are unreachable by pointer in dev.** The Next.js dev-tools badge overlays the
+   bottom-left corner, so destructive confirmations are activated with scroll → focus →
+   `press("Enter")` (`activateButton`).
+8. **Column-name assumptions.** `gate_passes` has `pass_code` (not `code`) and no `student_id`
+   (join through `application_id`); `profiles` has no `email` (it lives in `auth.users`). Two
+   assertions failed loudly on this before being corrected.
+
+### 36.6 Behaviours that look like bugs and are not (reported, not "fixed")
+
+- **A hidden record returns HTTP 200, not 404.** `app/loading.tsx` streams the shell before the RLS
+  read resolves, so `notFound()` in `app/student/requests/[id]/page.tsx` cannot set the status after
+  headers are sent. The browser gets a 200 whose body is the "Page not found" boundary and no foreign
+  data. `/nope-xyz` still returns a real `404` (verified with `curl`), so only RLS-hidden detail
+  pages are soft. Journey 10 asserts the boundary and the absence of the foreign explanation, and
+  says so in a comment. Tightening this would mean giving up streaming on those routes — a product
+  decision, recorded here rather than silently encoded in a test.
+- **Deactivated staff accounts are never deleted.** Journey 16 deactivates and reactivates instead of
+  deleting, matching the product's rule that accounts with history stay for the audit trail. This is
+  why the local `profiles` count grows with repeated admin runs.
+- **There is no student self-service profile page.** Names, designations, departments and roles are
+  admin-managed (`/admin/users/[id]`); the user's own credential change is the password reset. The
+  "profile update" item is therefore covered by journey 16's rename-and-reload step.
+
+### 36.7 Reproducing
+
+```bash
+node_modules/.bin/supabase start          # Postgres :54322, API :54321, Mailpit :54324
+npm run dev                               # Next on :3000, pointed at the local stack by .env.local
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/login   # 200 before you start
+npx playwright test \
+  tests/e2e/visitor.spec.ts tests/e2e/student-journey.spec.ts \
+  tests/e2e/approver-journey.spec.ts tests/e2e/security-journey.spec.ts \
+  tests/e2e/admin-journey.spec.ts --project=chromium --reporter=list
+```
+
+`globalSetup` clears the ephemeral auth counters once per run and fails loudly if Postgres is
+unreachable. Expect roughly 15–20 minutes warm, longer on a cold `.next`. A hard kill mid-run can
+leave a test department behind (journey 15 creates one); the seed state to check is
+**3 departments, 5 rules all at 12 h validity**, restorable with `supabase db reset`.
+
+### 36.8 Result
+
+| Spec | Tests | Result |
+|---|---|---|
+| `visitor.spec.ts` | 7 | **PASS** |
+| `student-journey.spec.ts` | 3 | **PASS** |
+| `approver-journey.spec.ts` | 2 | **PASS** |
+| `security-journey.spec.ts` | 2 | **PASS** |
+| `admin-journey.spec.ts` | 4 | **PASS** |
+| **Total** | **18** | **PASS** |
+
+Artifacts: `/tmp/opencode/pw-all18` (traces, screenshots and error contexts for the final run).
+Failing intermediate runs are kept under `/tmp/opencode/pw-journeys`,
+`/tmp/opencode/pw-retry1`, `/tmp/opencode/pw-student*`, `/tmp/opencode/pw-approver*` and
+`/tmp/opencode/pw-security*` so each fix above can be traced to the failure that produced it.
+
+## 37. Adversarial negative-input QA — every boundary, from the outside (2026-12-08)
+
+Objective: break every write path with the inputs a hostile or careless caller actually sends —
+empty, whitespace-only, missing, over- and under-length, malformed dates and enums, wrong JSON
+types, invalid UUIDs, special characters, Unicode, emoji, HTML, duplicate submissions — and prove
+three things each time: the caller gets **product copy** (never a constraint name, `invalid input
+syntax`, or `DETAIL: Failing row contains …`), the row count is **unchanged** on refusal, and no
+**invalid state transition** survives.
+
+§27 audited the forms a person sees; §36 proved the journeys. Neither can prove the backend, because
+the browser holds the public anon key and the signed-in user's JWT: `POST /rest/v1/rpc/fn_*` reaches
+the same `SECURITY DEFINER` functions **without** passing through React, the server action, or the
+Zod schema. So the probes here call Postgres directly, in the caller's role, as PostgREST would.
+
+### 37.1 Method
+
+Every probe runs inside **one rolled-back transaction**, with the same role and `request.jwt.claims`
+a real request would carry (`set local role authenticated/anon` + `sub`). A refused call leaves
+nothing behind; an accepted one is visible to the next assertion in the transaction so the stored
+value can be checked before the rollback. The whole fixture is therefore safe to run against the demo
+database at any time — it never needs `supabase db reset`.
+
+```bash
+DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+psql "$DB_URL" -X -q -t -A -v ON_ERROR_STOP=1 -f tests/fixtures/adversarial-input.sql   # EXIT=0
+npx vitest run tests/adversarial-input.test.ts tests/validation.test.ts               # 35 passed
+```
+
+`tests/fixtures/adversarial-input.sql` is the fixture (8 sections, 108 assertions, 692 lines);
+`tests/adversarial-input.test.ts` is the wrapper that fails the suite if the fixture exits non-zero,
+plus five vitest-level assertions that survive a shell change (seeded row counts, deployed function
+bodies still containing each guard, the remarks CHECK ceiling). `tests/validation.test.ts` gained the
+matching Zod boundaries so the **same** input class is pinned on both sides of the wire.
+
+### 37.2 Coverage matrix
+
+Each cell is at least one assertion; the fixture section in the last column is where it lives.
+
+| Input class | Surfaces probed | §  |
+|---|---|---|
+| Empty / whitespace-only / padded text | explanation, decision remarks, information answer, department name, user name, gate token | 1,3,4,6,7 |
+| Missing required fields | departure, return, request type, department, roll number, medical flag, approval chain | 1,7 |
+| Length boundaries | explanation 2/3/2000/2001, remarks 1000/1001/2000/2001, answer 0/1/2000/2001, department name 1/2/80/81, department code 1/2/12/13, document label 0/1/100/101, path 0/1/512/513 | 1,3,4,7 |
+| Invalid dates | departure in the past, return ≤ departure, NULL/NULL, identical instants | 1 |
+| Negative / zero / decimal / huge numerics | `byte_size` `-1`, `0`, `1.5`, `"abc"`, `4194304`, `4194305`, `99999999`; pass validity `0`, `1`, `720`, `721` | 1,7 |
+| Invalid enum / identifier | request type `null` and bogus, approver role outside `faculty\|hod`, unknown department UUID, unknown user UUID, `p_event` outside the enum | 1,7,5 |
+| Malformed JSON | `p_docs` as object/string/number, document element as scalar, chain as object, chain repetition, chain of 0/3 | 1,7 |
+| Path / traversal injection | `/abs.pdf`, `../x.pdf`, `a//b.pdf`, `dir/`, `' '`, `.`, `..` | 1 |
+| Duplicate submission | same `p_application_id` twice, duplicate path inside one payload, padded twin (`" a.pdf"` vs `"a.pdf"`), a path already owned by another application | 1,2 |
+| Unicode / emoji / HTML | `<script>alert(1)</script>` and emoji as a gate token, HTML in the hidden-token lookup, 64-hex garbage | 5 |
+| Wrong actor | anonymous, student, cross-department HOD, out-of-step approver, non-owning student | 5,6,8 |
+| Email format and length | empty/blank, no `@`, double `@`, inner space, dotless domain, consecutive dots, quoted local, Unicode, emoji, HTML, NUL, CRLF header injection, 255/256 characters | §37.8 (vitest) |
+
+### 37.3 Confirmed defects (all fixed; each has a regression assertion)
+
+Ten inputs were accepted, or failed with a raw Postgres error, that the product must refuse. The RED
+column is the observed behaviour **before** the fix — captured by restoring the pre-0038 body inside
+a rolled-back transaction and re-running the same statement.
+
+| # | Input | RED (pre-fix) | GREEN (post-fix) | Wrong-write check |
+|---|---|---|---|---|
+| D1 | explanation `''`, `'   '`, `'  ok  '` | accepted; whitespace stored as-is, padded value stored untrimmed | `Explanation must be 3–2000 characters` (P0001); valid text stored trimmed | 0 rows |
+| D2 | `p_departure_at = null` (or return) | `23502 null value in column "departure_at" violates not-null constraint` + `DETAIL: Failing row contains …` | `Departure and expected return times are required` (P0001) | 0 rows |
+| D3 | `byte_size = "abc"` | `22P02 invalid input syntax for type bigint: "abc"` | `Malformed document metadata` (P0001) | 0 rows |
+| D4 | same `p_application_id` submitted twice | `23505 duplicate key value violates unique constraint "gate_pass_applications_pkey"` | `This application was already submitted` (P0001) | still 1 row |
+| D5 | `storage_path` `/abs.pdf`, `../x.pdf`, `a//b.pdf`, `dir/`, `''`, `' '` | all accepted; stored verbatim | `Malformed document metadata` (P0001) | 0 rows |
+| D6 | `storage_path = " pad/x.pdf"` | accepted, stored with the leading space (two rows for one object) | trimmed on insert; a padded twin now collides in the payload check | 0 rows |
+| D7 | duplicate path inside one `p_docs` payload | `23505 duplicate key value violates unique constraint "medical_documents_storage_path_key"` | `Malformed document metadata` (P0001) | 0 rows |
+| D8 | `storage_path` already owned by **another** application | `23505` — and the message confirms the path exists | `Malformed document metadata` (P0001), same copy as any bad metadata | 0 rows |
+| D9 | `p_docs = {"a":1}` / `"x"` / `1` when the rule needs no document | **silently ignored** — submission succeeded with the metadata dropped | `Malformed document metadata` (P0001) | 0 rows |
+| D10 | decision remarks `'   '` on reject/request_info | accepted; the student's notification body ended `… was rejected: ` | `Remarks are required when rejecting or requesting information` (P0001) | status unchanged |
+| D11 | `fn_provide_info(id, null)` | accepted; `additional_info` written as `NULL` and the step resumed — silent corruption | `Answer must be 1–2000 characters` (P0001) | status stays `additional_info_required` |
+| D12 | a **valid** 1001–2000-character information answer | `23514 new row … violates check constraint "approval_actions_remarks_check"` — a legitimate answer could not be saved | accepted, stored trimmed (migration `0039` widened the ledger to the documented 1–2000) | one `provide_info` audit row |
+
+**Fixes:** `supabase/migrations/0038_validation_hardening.sql` (new bodies for `fn_submit_application`,
+`fn_decide_application`, `fn_provide_info`; every guard raises P0001 with product copy, and document
+metadata is validated before the insert rather than at the table) and
+`supabase/migrations/0039_remarks_answer_capacity.sql` (remarks CHECK 1000 → 2000, matching
+`fn_provide_info`'s contract; decision remarks are still capped at 1000 **inside** the function).
+No committed migration was edited, no policy or grant changed, and authorization, chain order,
+notifications and audit rows are byte-identical to the 0037 bodies apart from the new guards.
+
+**Why the app's `friendly*Error` allowlists needed no change:** every message these guards can raise
+through Zod-valid form input was already allowlisted (`Departure time must be in the future`), and
+the rest are unreachable from the UI because Zod rejects the input first. The generic fallback for
+`Malformed document metadata` is intentional: a storage path is server-generated, so a browser
+sending metadata at all is already off-contract, and fail-closed is the correct answer.
+
+### 37.4 What the fixture pins that is easy to regress
+
+- **No partial transactions.** Section 2 wraps a refused submission in row-count assertions: an
+  application row, its approval steps, its notification and its audit row must all be absent after a
+  failure at *any* guard, not just after the last one.
+- **No unintended writes from admin entry.** Section 7 snapshots `departments`, `approval_rules` and
+  `profiles` and asserts all three are unchanged after fourteen refused create/edit calls.
+- **No invalid state change from a wrong actor.** Section 8 asserts the application's status is
+  identical before and after an anonymous, student, cross-department and out-of-step attempt.
+- **Garbage gate probes write no log.** Section 6 counts `gate_verification_logs` with RLS bypassed,
+  drives nine probes, and asserts the delta is exactly the five that were *supposed* to record. A
+  NULL token, a blank token, an unknown `MPGI-` code and 64 hex characters produce
+  `invalid_token` with **zero** rows.
+- **A human pass code is staff-only.** The same `MPGI-…` code that security resolves to `valid` is
+  `invalid_token` for `anon` and for a signed-in student, with no holder detail — the D-018 rule from
+  §36 made a database assertion rather than a browser one.
+
+### 37.5 Not applicable (and why)
+
+| Item | Why N/A |
+|---|---|
+| Invalid phone numbers | `phone` is not collected, stored, validated or displayed anywhere in the schema or the UI. |
+| Email **delivery** (bounce, confirmation link, SMTP) | Owned by GoTrue/SMTP; §36 journeys 3–7 cover the flows. The **input** boundary — malformed, Unicode, emoji, HTML, CRLF and over-length addresses — is covered in §37.8. |
+| Decimal where an integer is required | The only integer inputs are `byte_size` and `pass_validity_hours`; both are exercised (`1.5`, `0`, `721`) and both refuse with product copy. |
+| Future date "where prohibited" | The product has no future-prohibited date field; the only date rule is *departure must be in the future*, tested at past / now / future. |
+
+### 37.6 Accepted risks and residual gaps
+
+- **`p_event` is typed `verification_event`.** Passing a bogus value surfaces `22P02` from PostgREST
+  before the function body runs. Accepted: the RPC signature is already public, only security staff
+  can call it, and tightening it means changing the signature (a wider change than this pass). The
+  fixture asserts the *reachable* garbage — blank, unknown code, unknown hex — is product copy.
+- **The 64-bit and 8-digit numeric ceilings are not the real upload limit.** `byte_size` is metadata;
+  the storage bucket enforces the actual object size. The CHECK here (1 … 4 MiB) keeps a caller from
+  claiming an implausible size, and a mismatch is caught by the storage layer, not this test.
+- **Concurrency is not exercised.** Duplicate submission is tested sequentially; the function also
+  wraps the insert in `exception when unique_violation`, so the race has a code path, but this
+  fixture does not open two connections to prove it. Noted, not claimed.
+- **`approval_actions.additional_info` has no length CHECK of its own.** The 1–2000 contract is
+  enforced by `fn_provide_info`; because the table is append-only with no INSERT grant, no other
+  writer can bypass it. Left as-is deliberately — a second CHECK would duplicate the function's rule.
+
+### 37.7 Result
+
+| Check | Command | Result |
+|---|---|---|
+| Adversarial SQL fixture | `psql … -f tests/fixtures/adversarial-input.sql` | **EXIT 0** — 108 assertions |
+| Adversarial vitest wrapper | `npx vitest run tests/adversarial-input.test.ts` | **5 passed** |
+| Zod boundary suite | `npx vitest run tests/validation.test.ts` | **57 passed** |
+| Full suite | `npm test` | **21 files / 314 tests passed** |
+| Types | `npm run typecheck` | **clean** |
+| Lint | `npm run lint` | **0 errors**, 3 pre-existing warnings (`interaction-audit.mjs`) |
+| Demo DB after all runs | `select count(*) …` | unchanged: 3 applications, 1 pass, 1 document, 2 gate logs |
+
+Every assertion above was seen **red** before its guard existed and **green** after — the twelve
+database items in §37.3 and the five form-copy items in §37.8–37.9 are the RED evidence, and the
+fixture plus schema suites are the GREEN that keeps them fixed.
+
+### 37.8 Form-boundary pass: email, admin and decision schemas
+
+§37.3 proved the *database* refuses bad input; it did not prove the *form* reports it with the
+right copy. Module-level tests existed only for `application`, `gate` and part of `auth`:
+`lib/validation/admin.ts` and `lib/validation/decision.ts` had none, and the email cases asserted
+`success === false` without checking the message a person actually sees.
+
+**Provider boundary measured on the local stack** (`supabase-js` `signUp`, the same call the action
+makes):
+
+| Length | GoTrue | Result |
+|---|---|---|
+| 255 | 200 | account created |
+| 256 | 400 | `validation_failed: "An email address is too long"` |
+
+`emailSchema` had no ceiling, so a 256-character address passed Zod, reached GoTrue, and
+`friendlyAuthError` had no mapping for that message — the person saw "The account could not be
+created — please try again." with **no field highlighted**, and the server logged "Unhandled auth
+provider error". No row was created and nothing leaked, but a deterministic invalid input was
+reported as an infrastructure failure.
+
+| # | Input | RED (pre-fix) | GREEN (post-fix) | Pinned by |
+|---|---|---|---|---|
+| D13 | email of 256–262 characters | passes Zod → GoTrue 400 → generic fallback, no field error | `Enter a valid email address.` under the input; 255 still accepted | `email boundary > accepts exactly 255 …` (+ `fieldErrorsFrom` map) |
+| D14 | `passValidityHours: "abc"` / `"Infinity"` | `Invalid input: expected number, received NaN` shown in the admin form | `Enter a whole number of hours.` | `validates pass validity as whole hours` |
+| D15 | empty `role` (admin create), `action` (decision), `reason`/`chain` (rule) | `Invalid option: expected one of "student"\|"faculty"\|…` | `Choose a role.` / `Choose an approval action.` / `Choose a gate reason.` / `Choose an approval chain.` | `names the role-specific missing field`, `rejects … with product copy`, `forces emergency …` |
+
+**Fixes:** `lib/validation/auth.ts` gains `.max(255)` **after** `.trim()` (padding is discarded, not
+counted); `lib/validation/admin.ts` and `lib/validation/decision.ts` gain product-copy errors on the
+four enums and the coerced number. No shape change, no new dependency, no new route.
+
+Newly covered by tests: `passwordResetRequestSchema`; `passwordUpdateSchema` (missing confirm,
+mismatch, 7/8/72/73 characters, whitespace-as-characters); `decisionSchema` (1000/1001 remarks,
+blank remarks on reject/request_info, unknown action, malformed uuid); `createUserSchema` /
+`updateUserSchema` (role-specific missing fields, role-adjusted field dropping, 2/81 names, bad
+references); `setUserActiveSchema`; `userSearchSchema`; `departmentSchema` (1/2/80/81 name,
+2/12/13 code, `_`, emoji, space); `createRuleSchema` / `updateRuleSchema` (`""`, `"0"`, `"-1"`,
+`"abc"`, `"Infinity"`, `"1.5"`, 1/720/721 hours, emergency chain); `auditFilterSchema`
+(`2026-02-31` → no bound, page 0/1001 → 1).
+
+**Still permissive, deliberately:** `z.email()` accepts a 70-character TLD and `a@b-.com`; GoTrue
+rejects the former and the action logs it, returning generic copy. Mirroring the provider's format
+rules would duplicate its internals for addresses no real user has — only the length ceiling is
+enforced locally, because it is a hard storage limit with a known, deterministic failure.
+
+### 37.9 Application form: reason and impossible-date copy
+
+The student form is the one write surface where the payload is assembled from a *hidden* input and a
+`datetime-local` control, so both fields can carry values the widget would never produce (stale
+render, tampered DOM, autofill). Two more copy defects were reachable through `fieldErrorsFrom`:
+
+| # | Input | RED (pre-fix) | GREEN (post-fix) | Pinned by |
+|---|---|---|---|---|
+| D16 | tampered/stale `reason` (`""`, `"vacation"`, `"PERSONAL"`) | `Invalid option: expected one of "medical"\|"personal"\|"emergency"` rendered under the Reason select | `Choose a reason.` | `names the reason field when the hidden value is tampered with` (also asserts the exact `fieldErrorsFrom` map) |
+| D17 | impossible calendar instant (`2026-02-31T…`, `2026-13-01T…`, `2026-00-10T…`, `T25:00`, `T10:60`, `T10:00:60`, no timezone) | the field error **plus** `Expected return must be after departure.` — it pointed at the wrong input | exactly one issue: `Enter a valid date and time.` on the offending field | `reports exactly one issue for a date that is not a real calendar instant` |
+
+**D17's cause is worth recording:** `Date.parse("2026-02-31T10:00:00Z")` does **not** return `NaN` —
+V8 normalizes it to 3 March. A `Number.isNaN` guard on the comparison therefore still emitted the
+ordering error for an impossible *day*. The refinement now re-runs the same `isoTimestamp` rule and
+stays silent when either side already failed format validation; only two real instants are compared.
+Equality (`return === departure`) and one millisecond later are still pinned, and a real leap day
+(2024-02-29) is accepted.
+
+**Duplicate submission:** the submit button is `disabled={pending}`, and each *successful* submit
+allocates a fresh server-side `p_application_id`, so a distinct second request is a deliberate new
+application, not a duplicate row. The replayable duplicate — calling again with the **same**
+`p_application_id` — is already refused with product copy (`0038`, §37.3). No idempotency key is
+needed because the browser cannot retry a Next.js server action on its own.

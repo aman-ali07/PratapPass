@@ -10,10 +10,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { LoadError } from "@/components/ui/load-error";
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
 import { ACTION_LABELS, REASON_LABELS, StatusBadge } from "@/components/student/status-badge";
 import { landingPathForRole } from "@/lib/auth/landing";
+import { isReviewerRole } from "@/lib/auth/roles";
 import { formatInstant } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { signOutAction } from "@/app/student/actions";
@@ -43,11 +45,14 @@ export default async function ApproverHistoryPage() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role, department:departments(id, name)")
+    .select("role, is_verified, department:departments(id, name)")
     .eq("id", user.id)
     .maybeSingle();
-  if (profile?.role !== "faculty" && profile?.role !== "hod") {
-    redirect(landingPathForRole(profile?.role));
+  // 0057: an unverified faculty claim has no queue — RLS returns nothing for
+  // it, so an empty board would read as a broken page. Send it back to the
+  // applicant surface it still owns.
+  if (!isReviewerRole(profile?.role) || profile?.is_verified === false) {
+    redirect(landingPathForRole(profile?.role, profile?.is_verified));
   }
 
   // The reviewer's OWN recorded decisions (append-only history via RLS dept
@@ -56,7 +61,7 @@ export default async function ApproverHistoryPage() {
   const { data: decisions, error } = await supabase
     .from("approval_actions")
     .select(
-      "id, action, remarks, created_at, application:gate_pass_applications(id, reason, status, submitted_at, student:profiles(full_name, roll_number))",
+      "id, action, remarks, created_at, application:gate_pass_applications(id, reason, status, submitted_at, student:profiles!gate_pass_applications_student_id_fkey(full_name, roll_number))",
     )
     .eq("actor_id", user.id)
     .order("created_at", { ascending: false });
@@ -94,9 +99,7 @@ export default async function ApproverHistoryPage() {
           </CardHeader>
           <CardContent>
             {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                History could not be loaded — try again shortly.
-              </p>
+              <LoadError title="Your decision history could not be loaded." />
             ) : decisions?.length ? (
               <ol className="divide-y">
                 {decisions.map((entry) => {

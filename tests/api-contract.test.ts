@@ -200,6 +200,7 @@ describe("serializers own the wire shape", () => {
         expiresAt: "2026-01-01T08:00:00Z",
         revokedAt: null,
         exitState: "not_exited",
+        residency: null,
       },
     });
 

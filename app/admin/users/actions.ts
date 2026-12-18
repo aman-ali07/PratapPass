@@ -7,7 +7,15 @@ import { type SubmittedFormValues, submittedValues } from "@/lib/form-values";
 import { generatePassword } from "@/lib/admin/password";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createUserSchema, setUserActiveSchema, updateUserSchema, userIdSchema } from "@/lib/validation/admin";
+import {
+  BULK_ASSIGN_LIMIT,
+  bulkAssignDepartmentSchema,
+  createUserSchema,
+  setUserActiveSchema,
+  setUserVerifiedSchema,
+  updateUserSchema,
+  userIdSchema,
+} from "@/lib/validation/admin";
 import { fieldErrorsFrom } from "@/lib/validation/field-errors";
 
 /**
@@ -29,6 +37,12 @@ const KNOWN_MESSAGES = new Set([
   "You cannot change your own role",
   "The last administrator cannot be demoted - promote another administrator first",
   "The last active administrator cannot be deactivated - activate or promote another administrator first",
+  "Select at least one student",
+  "Assign departments to at most 1000 students at a time",
+  "Some selected students no longer exist - refresh the page and try again",
+  "Bulk department assignment applies to students only",
+  "Only administrators may verify staff accounts",
+  "Only a faculty claim carries a verification flag",
 ]);
 
 const ONLY_ADMIN = "Only administrators may manage users.";
@@ -425,6 +439,139 @@ export async function setUserActiveAction(
     message: nextActive
       ? "Account activated — sign-in is restored."
       : "Account deactivated — it can no longer sign in, and its history stays intact.",
+    fieldErrors: {},
+    resetKey: Date.now(),
+  };
+}
+
+/**
+ * 0057: flip the verification flag on a self-registered faculty account. This
+ * is the boundary between "I typed faculty at signup" and "the roster says I
+ * teach here": it opens the department queue and the right to decide steps.
+ * The database refuses to unverify someone who still owns an open step, so the
+ * queue can never be left with a row nobody may act on.
+ */
+export async function setUserVerifiedAction(
+  _prevState: AdminActionState,
+  formData: FormData,
+): Promise<AdminActionState> {
+  const session = await adminSession();
+  if (session.error) return session.error;
+  const { supabase } = session;
+
+  const parsed = setUserVerifiedSchema.safeParse({
+    userId: String(formData.get("userId") ?? ""),
+    verified: String(formData.get("verified") ?? ""),
+  });
+  if (!parsed.success) return failure("Malformed verification change.");
+  const { userId, verified } = parsed.data;
+
+  const { data, error } = await supabase.rpc("fn_admin_set_user_verified", {
+    p_user_id: userId,
+    p_verified: verified,
+  });
+  if (error) {
+    // The pending-step count is the actionable part of that refusal; every
+    // other message is mapped so internals never reach the browser.
+    return error.message.startsWith("This faculty member owns")
+      ? failure(error.message)
+      : mapUserDbError(error.message);
+  }
+
+  revalidatePath("/admin/users");
+  revalidatePath(`/admin/users/${userId}`);
+
+  // `fn_admin_set_user_verified` returns jsonb; narrow it rather than trust a cast.
+  const changed =
+    typeof data === "object" &&
+    data !== null &&
+    !Array.isArray(data) &&
+    (data as Record<string, unknown>).changed === true;
+  if (!changed) {
+    return {
+      status: "success",
+      message: verified
+        ? "Already verified — no change was needed."
+        : "Already unverified — no change was needed.",
+      fieldErrors: {},
+      resetKey: Date.now(),
+    };
+  }
+
+  return {
+    status: "success",
+    message: verified
+      ? "Faculty account verified — the department queue and decision rights are now open."
+      : "Faculty account unverified — the account can still request gate passes but can no longer decide them.",
+    fieldErrors: {},
+    resetKey: Date.now(),
+  };
+}
+
+/**
+ * S-15: assign one department to every student matching the current filters.
+ * The id list is resolved from the same filters the page displayed (never from
+ * posted ids), and `fn_admin_bulk_assign_department` writes all rows in one
+ * transaction with a per-row audit entry, so a batch cannot half-apply.
+ */
+export async function bulkAssignDepartmentAction(
+  _prevState: AdminActionState,
+  formData: FormData,
+): Promise<AdminActionState> {
+  const session = await adminSession();
+  if (session.error) return session.error;
+  const { supabase } = session;
+
+  const parsed = bulkAssignDepartmentSchema.safeParse({
+    departmentId: String(formData.get("departmentId") ?? ""),
+    q: String(formData.get("q") ?? ""),
+    dept: String(formData.get("dept") ?? ""),
+    // The checkbox submits its value only when ticked.
+    confirm: formData.get("confirm") === "yes" ? "yes" : undefined,
+  });
+  if (!parsed.success) {
+    return failure("Choose a department before assigning it.", fieldErrorsFrom(parsed.error));
+  }
+  const input = parsed.data;
+  if (input.confirm !== "yes") {
+    return failure("Tick the confirmation box before assigning the department.");
+  }
+
+  const { data: rows, error: listError } = await supabase.rpc("fn_admin_list_users", {
+    p_search: input.q || undefined,
+    p_role: "student",
+    p_department_id: input.dept && input.dept !== "none" ? input.dept : undefined,
+    p_unassigned_department: input.dept === "none",
+    p_limit: BULK_ASSIGN_LIMIT,
+    p_offset: 0,
+  });
+  if (listError) return mapUserDbError(listError.message);
+
+  const matched = rows ?? [];
+  const total = matched[0]?.total_count ?? 0;
+  if (total === 0) {
+    return failure("No students match the current filters — nothing was changed.");
+  }
+  if (total > BULK_ASSIGN_LIMIT) {
+    return failure(
+      `More than ${BULK_ASSIGN_LIMIT} students match these filters — narrow the search and assign them in batches. Nothing was changed.`,
+    );
+  }
+
+  const { data: changed, error } = await supabase.rpc("fn_admin_bulk_assign_department", {
+    p_user_ids: matched.map((row) => row.id),
+    p_department_id: input.departmentId,
+  });
+  if (error) return mapUserDbError(error.message);
+
+  revalidatePath("/admin/users");
+  const count = changed ?? 0;
+  return {
+    status: "success",
+    message:
+      count === 0
+        ? "Every matching student already had that department — nothing changed."
+        : `Assigned the department to ${count} student${count === 1 ? "" : "s"}. Each change is recorded in the audit log.`,
     fieldErrors: {},
     resetKey: Date.now(),
   };

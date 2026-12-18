@@ -2,12 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 
-import { type ApplicationActionState } from "@/lib/application/form-state";
+import { type ApplicationActionState, type FeedbackState } from "@/lib/application/form-state";
 import { submittedValues } from "@/lib/form-values";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { fieldErrorsFrom } from "@/lib/validation/field-errors";
 import { infoAnswerSchema } from "@/lib/validation/application";
+
+/** `z.guid()` matches Postgres' uuid shape (version-agnostic), same as elsewhere. */
+const applicationIdOnlySchema = z.object({
+  applicationId: z.guid({ error: "Malformed application reference." }),
+});
 
 /**
  * DB-function (P0001) messages that are already user-actionable copy; anything
@@ -81,4 +87,93 @@ export async function answerAdditionalInfoAction(
   revalidatePath("/student");
   revalidatePath("/student/requests");
   redirect(detailPath);
+}
+
+/**
+ * UX S-08: the applicant ends a request that is still waiting on a reviewer.
+ * `fn_withdraw_application` is the authority (ownership, state and the step
+ * cancellation all live there); this action only validates the id and turns
+ * the function's refusal into a banner the page can render.
+ */
+export async function withdrawApplicationAction(formData: FormData) {
+  const parsed = applicationIdOnlySchema.safeParse({
+    applicationId: String(formData.get("applicationId") ?? ""),
+  });
+  if (!parsed.success) {
+    redirect("/student/requests?withdrawn=error");
+  }
+  const applicationId = parsed.data.applicationId;
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    redirect(`/login?next=%2Fstudent%2Frequests%2F${applicationId}`);
+  }
+
+  const { error } = await supabase.rpc("fn_withdraw_application", {
+    p_application_id: applicationId,
+  });
+  if (error) {
+    // A stale tab (already approved, already withdrawn) is the expected
+    // failure; the page reloads its real state and shows the banner.
+    console.error("withdraw-application failed:", error.message, error.code);
+    redirect(`/student/requests/${applicationId}?withdrawn=error`);
+  }
+
+  const detailPath = `/student/requests/${applicationId}`;
+  revalidatePath(detailPath);
+  revalidatePath("/student");
+  revalidatePath("/student/requests");
+  redirect(`${detailPath}?withdrawn=1`);
+}
+
+const feedbackSchema = z.object({
+  applicationId: z.guid({ error: "Malformed application reference." }),
+  helpful: z.enum(["yes", "no"], { error: "Choose yes or no." }),
+  comment: z.string().trim().max(1000, { error: "Keep it under 1000 characters." }),
+});
+
+/**
+ * UX S-17(c): the one-tap "was this clear?" on the request detail. The row is
+ * keyed by (student, application, surface) so re-answering updates in place —
+ * the student can change their mind, and the table cannot be stuffed.
+ */
+export async function submitClarityFeedbackAction(
+  _prevState: FeedbackState,
+  formData: FormData,
+): Promise<FeedbackState> {
+  const parsed = feedbackSchema.safeParse({
+    applicationId: String(formData.get("applicationId") ?? ""),
+    helpful: String(formData.get("helpful") ?? ""),
+    comment: String(formData.get("comment") ?? ""),
+  });
+  if (!parsed.success) {
+    return { status: "error", message: "That answer did not save — try again." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { status: "error", message: "Your session expired — sign in again to leave feedback." };
+  }
+
+  const { error } = await supabase.rpc("fn_submit_ux_feedback", {
+    p_application_id: parsed.data.applicationId,
+    p_helpful: parsed.data.helpful === "yes",
+    p_comment: parsed.data.comment === "" ? null : parsed.data.comment,
+  });
+  if (error) {
+    console.error("submit-ux-feedback failed:", error.message, error.code);
+    return {
+      status: "error",
+      message: "That answer did not save — try again, or tell the office instead.",
+    };
+  }
+
+  revalidatePath(`/student/requests/${parsed.data.applicationId}`);
+  return { status: "success", message: "Thanks — noted." };
 }

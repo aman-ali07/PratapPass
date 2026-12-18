@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { REASON_LABELS, StatusBadge, type AppStatus } from "@/components/student/status-badge";
+import { LoadError } from "@/components/ui/load-error";
 import {
   Card,
   CardContent,
@@ -70,7 +71,7 @@ export default async function AdminAnalyticsPage() {
     supabase
       .from("gate_pass_applications")
       .select(
-        "id, reason, status, expected_return_at, department:departments(code), student:profiles(full_name, roll_number)",
+        "id, reason, status, expected_return_at, department:departments(code), student:profiles!gate_pass_applications_student_id_fkey(full_name, roll_number)",
       )
       .in("status", PENDING_STATUSES)
       .lt("expected_return_at", nowIso)
@@ -108,12 +109,9 @@ export default async function AdminAnalyticsPage() {
       </header>
 
       {failed || !kpi ? (
-        <p
-          role="alert"
-          className="mt-6 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          Analytics could not be loaded — refresh the page or contact the system administrator.
-        </p>
+        <div className="mt-6">
+          <LoadError title="Analytics could not be loaded." />
+        </div>
       ) : (
         <Card className="mt-6">
           <CardHeader>
@@ -159,9 +157,7 @@ export default async function AdminAnalyticsPage() {
         </CardHeader>
         <CardContent>
           {breakdownResult.error ? (
-            <p role="alert" className="text-sm text-destructive">
-              The breakdown could not be loaded.
-            </p>
+            <LoadError title="The breakdown could not be loaded." />
           ) : byReason.length === 0 ? (
             <p className="text-sm text-muted-foreground">No applications yet.</p>
           ) : (
@@ -207,7 +203,7 @@ export default async function AdminAnalyticsPage() {
         </CardHeader>
         <CardContent>
           {breakdownResult.error ? (
-            <p className="text-sm text-destructive">The breakdown could not be loaded.</p>
+            <LoadError title="The breakdown could not be loaded." />
           ) : byDepartment.length === 0 ? (
             <p className="text-sm text-muted-foreground">No applications yet.</p>
           ) : (
@@ -256,9 +252,7 @@ export default async function AdminAnalyticsPage() {
         </CardHeader>
         <CardContent>
           {overdueResult.error ? (
-            <p role="alert" className="text-sm text-destructive">
-              Overdue requests could not be loaded.
-            </p>
+            <LoadError title="Overdue requests could not be loaded." />
           ) : overdue.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No request has passed its expected return time while undecided.

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
   ACCOUNTS,
@@ -33,6 +33,18 @@ async function signInExpectingError(
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
   await expect(page).toHaveURL(/\/login/);
+}
+
+/**
+ * Activate a destructive control from the keyboard. The Next.js dev-tools badge
+ * floats over the bottom-left corner in development and swallows pointer events
+ * aimed at buttons there; keyboard activation is the same user path React
+ * listens for and is not affected by the overlay.
+ */
+async function activateButton(button: Locator) {
+  await button.scrollIntoViewIfNeeded();
+  await button.focus();
+  await button.press("Enter");
 }
 
 /** An IST-ish calendar date `days` from today, as the audit form expects. */
@@ -104,8 +116,8 @@ test("a department is created, renamed, blocked from deletion while a rule refer
   await expect(overrideRow).toContainText("Faculty → HOD");
 
   await page.goto(`/admin/departments/${departmentId}`);
-  await page.getByRole("button", { name: `Delete ${renamed}` }).click();
-  await page.getByRole("button", { name: `Yes, delete ${renamed}` }).click();
+  await activateButton(page.getByRole("button", { name: `Delete ${renamed}` }));
+  await activateButton(page.getByRole("button", { name: `Yes, delete ${renamed}` }));
   // The refusal is raised by `fn_admin_delete_department` in ~25ms; the wait is
   // for the local dev server to finish re-rendering after the action, which can
   // stall for over a minute on a cold Turbopack compile.
@@ -121,8 +133,13 @@ test("a department is created, renamed, blocked from deletion while a rule refer
     .filter({ hasText: "Personal" })
     .getByRole("link", { name: "Edit" })
     .click();
-  await page.getByRole("button", { name: `Delete Personal (${code})` }).click();
-  await page.getByRole("button", { name: `Yes, delete Personal (${code})` }).click();
+  // The override detail route is cold on the first hit; let it render before
+  // looking for its delete control.
+  await expect(page.getByRole("heading", { name: `Personal · ${renamed}` })).toBeVisible({
+    timeout: 240_000,
+  });
+  await activateButton(page.getByRole("button", { name: `Delete Personal (${code})` }));
+  await activateButton(page.getByRole("button", { name: `Yes, delete Personal (${code})` }));
   await expect(page).toHaveURL(/\/admin\/rules\?notice=deleted$/, { timeout: 240_000 });
   await expect(
     page.getByRole("status").filter({ hasText: "Department override deleted" }),
@@ -130,8 +147,8 @@ test("a department is created, renamed, blocked from deletion while a rule refer
 
   // 6) Delete the department and prove the removal persisted.
   await page.goto(`/admin/departments/${departmentId}`);
-  await page.getByRole("button", { name: `Delete ${renamed}` }).click();
-  await page.getByRole("button", { name: `Yes, delete ${renamed}` }).click();
+  await activateButton(page.getByRole("button", { name: `Delete ${renamed}` }));
+  await activateButton(page.getByRole("button", { name: `Yes, delete ${renamed}` }));
   await expect(page).toHaveURL(/\/admin\/departments\?notice=deleted$/, { timeout: 240_000 });
   await expect(page.getByRole("status").filter({ hasText: "Department deleted." })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: renamed })).toHaveCount(0);
@@ -212,10 +229,19 @@ test("an admin provisioned account signs in; reset revokes the old password and 
   await expect(page).toHaveURL(/\/verify$/);
   await expect(page.getByRole("heading", { name: "Verify gate pass" })).toBeVisible();
 
-  // 5) Reset the password; the old one must be refused, the new one accepted.
+  // 4b) The admin edits the staff profile. There is no self-service profile
+  // page: a staff member's name/designation/department is an admin-managed
+  // record, so "update my profile" means this form, and it must persist.
   await signOut(page);
   await signIn(page, ACCOUNTS.admin.email);
   await page.goto(userHref as string);
+  await page.getByLabel("Full name").fill(`${fullName} (updated)`);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "User updated." })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Full name")).toHaveValue(`${fullName} (updated)`);
+
+  // 5) Reset the password; the old one must be refused, the new one accepted.
   await page.getByRole("button", { name: "Reset password" }).click();
   await expect(
     page.getByRole("status").filter({ hasText: `Password reset for ${email}` }),
@@ -264,7 +290,7 @@ test("an admin provisioned account signs in; reset revokes the old password and 
 test("a rule edit round-trips, is audited, and the analytics/document consoles render real data", async ({
   page,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(480_000);
 
   await signIn(page, ACCOUNTS.admin.email);
   await page.goto("/admin/rules");
@@ -364,6 +390,37 @@ test("a rule edit round-trips, is audited, and the analytics/document consoles r
   ).toBeVisible();
 });
 
+test("the user list pages, filters by department, and offers bulk assignment only for students (S-15)", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await signIn(page, ACCOUNTS.admin.email);
+
+  // 1) Paging is always stated, even when there is only one page, so nobody has
+  //    to guess whether the list is complete.
+  await page.goto("/admin/users");
+  await expect(page.getByRole("navigation", { name: "User pagination" })).toContainText(
+    /Page 1 of \d+/,
+  );
+
+  // 2) The unassigned-department filter is real URL state: with the 800+
+  //    accounts that predate required departments, this is how the backlog is
+  //    found rather than paged through by hand.
+  await page.goto("/admin/users?dept=none&role=student");
+  await expect(page.getByLabel("Filter by department")).toHaveValue("none");
+  await expect(page.getByRole("link", { name: "Student", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByText("All users", { exact: true })).toBeVisible();
+
+  // 3) Bulk assignment is students-only, so the card follows the Student tab.
+  await expect(page.getByText("Assign a department in bulk", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Security", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/users\?role=security&dept=none$/);
+  await expect(page.getByText("Assign a department in bulk", { exact: true })).toHaveCount(0);
+});
+
 test("the admin console is closed to other roles, including deep admin URLs", async ({ page }) => {
   test.setTimeout(240_000);
 
@@ -383,9 +440,11 @@ test("the admin console is closed to other roles, including deep admin URLs", as
   await page.goto("/admin/documents");
   await expect(page).toHaveURL(/\/verify$/);
 
-  // Admin: /admin itself redirects to the first console section.
+  // Admin: /admin is the setup checklist (S-14) and lists every console section.
   await signOut(page);
   await signIn(page, ACCOUNTS.admin.email);
   await page.goto("/admin");
-  await expect(page).toHaveURL(/\/admin\/departments$/);
+  await expect(page.getByRole("heading", { name: "Setup" })).toBeVisible();
+  // exact: true — "Manage departments" also contains the word "Departments".
+  await expect(page.getByRole("link", { name: "Departments", exact: true })).toBeVisible();
 });

@@ -1,11 +1,13 @@
 /**
- * Applicant surface policy (0032). A gate pass lets someone leave campus:
+ * Applicant surface policy (0032, widened by 0042). A gate pass lets someone
+ * leave campus:
  *
- * - day-scholar students (their residence is outside the college),
+ * - students, whatever their residency — a hosteller's request is decided by
+ *   the warden or the HOD instead of the teaching-department chain,
  * - teaching staff (faculty and HOD),
  *
- * and nobody else. Hosteller students are handled by their warden, and gate
- * security/admin do not apply for passes through this system.
+ * and nobody else. Gate security/admin do not apply for passes through this
+ * system, and a warden decides requests rather than filing their own.
  *
  * The database is the authority (`fn_submit_application`); these helpers keep
  * the UI from offering a form that would be rejected.
@@ -21,14 +23,14 @@ export function isApplicantRole(role: string | null | undefined): role is Applic
 }
 
 /**
- * Staff are eligible regardless of residency; a student is eligible only with
- * an explicit `day_scholar` on file. A missing value fails closed until an
- * administrator records it.
+ * Staff are eligible regardless of residency; a student is eligible once an
+ * explicit residency is on file (0042 made hostellers eligible too). A missing
+ * value still fails closed until an administrator records it.
  */
 export function canRequestGatePass(
   role: string | null | undefined,
   residency: string | null | undefined,
 ): boolean {
   if (role === "faculty" || role === "hod") return true;
-  return role === "student" && residency === "day_scholar";
+  return role === "student" && (residency === "day_scholar" || residency === "hosteller");
 }

@@ -134,12 +134,10 @@ insert into public.approval_rules
 
 Staff accounts are provisioned by that admin; no self-registration for staff.
 
-> **Student onboarding needs a department (KI-001).** `handle_new_user` sets role, name and roll
-> only — a self-registered student has `department_id = NULL`, and `fn_submit_application` raises
-> "Your profile is missing a department assignment" until a department is set. For now the admin
-> assigns it in `/admin/users` (`fn_admin_update_user` requires a department for students). The
-> automated roll-prefix → department map is the KI-001 follow-up; until it lands, onboarding is
-> manual.
+> **Departments come from registration (S-01).** The sign-up form asks for a department and
+> `handle_new_user` stores it, so a self-registered student can submit straight away; an admin can
+> still correct the value at `/admin/users/[id]`. Nothing checks the choice against the roll number
+> yet (KI-001), so spot-check a sample of new accounts at the start of term.
 
 ## Phase 5 — swap app config to cloud
 
@@ -157,8 +155,8 @@ Then verify locally against the cloud target:
 ```bash
 npm run build && npm run start -- -p 3100
 # register a student (expect a confirmation email), confirm, log in,
-# have the admin assign that student a department in /admin/users,
-# then submit a request, approve, open the QR, hit /verify
+# check the registered department on the student's record (an admin can
+# correct it in /admin/users), then submit a request, approve, open the QR, hit /verify
 ```
 
 ## Phase 5.5 — auth email templates, notifications, crons

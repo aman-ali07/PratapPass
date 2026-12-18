@@ -408,3 +408,127 @@ Reusing `rejected` avoids a same-migration enum write; the audit reason distingu
 approver rejection. Passes used for an exit are deliberately left live — revoking them would block
 the return. The declared residency is still not verified against an institutional roster; that
 input gap remains KI-030.
+
+### D-029 — Installability without a service worker · **Active** · 2026-12-09
+**Context** The product owner asked for PratapPass to be added to a phone home screen. The usual
+recipe for that is a manifest plus a service worker; here the second half is actively harmful. A
+service worker's cache is the normal way an "installed" app feels fast, and it would also keep
+`/verify` payloads, pass tokens and server-minted document URLs on a shared gate tablet after the
+credential expired. The owner's stated need was the home-screen icon, not offline use.
+**Decision** Installability only. `app/manifest.ts` publishes `start_url: "/"`, `display: standalone`,
+theme `#003366` and 192/512/maskable-512 icons; `app/layout.tsx` adds the Apple web-app metadata,
+`apple-touch-icon` and `themeColor` (icons are root-absolute, so no `metadataBase` is needed). **No service worker is registered and none
+should be added without revisiting this entry.** `components/pwa/install-prompt.tsx` advertises the
+install where the platform allows it (Android/desktop `beforeinstallprompt`) and explains the Share →
+Add to Home Screen path on iOS and in chat webviews, which have no prompt at all.
+**Alternatives** (a) manifest + a cache-first service worker — rejected: it buys offline behaviour
+nobody asked for at the cost of persisting credentials and medical documents on shared devices;
+(b) no manifest at all, instructing users to bookmark — rejected: bookmarks do not give a standalone
+window, an icon, or the gate-tablet workflow the guards need; (c) camera-based scanning to avoid the
+browser entirely — already rejected in D-005 as unnecessary.
+**Consequences** Chrome/Edge/Samsung install with no service worker (the requirement was dropped
+years ago); Safari on iOS has **no** install prompt, so the in-app hint is the only path there, and
+an installed iOS app may ask for a fresh sign-in once on first launch because its storage is separate
+from Safari's. Nothing is cached, so every launch is an online request — acceptable for a workflow
+that needs a live token anyway.
+
+### D-030 — A day scholar's pass is one-way; only a hosteller scans back in · **Active** · 2026-12-09
+**Context** The product models leave as a round trip — exit scan, return scan, `completed` — which
+is wrong for the larger group of users. A day scholar leaves campus and comes back on their own;
+there is no gate on re-entry and nobody to scan them. Requiring a return scan left every
+day-scholar application stuck in `exited`, and asking them to type a return time asked for a fact
+the institution does not track.
+**Decision** (1) The day-scholar form does not ask for a return time: `fn_submit_application`
+computes `expected_return_at = departure + 24 h` **before** its guards and overrides any value a
+direct RPC caller supplied; hostellers and staff applicants must still state theirs. (2) The
+stored value is the pass's **expiry horizon** — the column is NOT NULL and the pending-expiry
+sweep needs a date — not a return the student will scan. (3) `fn_gate_record` completes the
+application on a valid **exit** when the applicant is not a hosteller; a later `return` attempt is
+logged `staff_rejected` instead of silently completing a trip that never had a return. (4) Whether
+a return is legal is decided by the **application's state** (a valid exit exists and the
+application is still `approved`), not by re-reading live residency, so D-028's mid-trip residency
+clear still cannot strand a student who is already outside. `fn_gate_verify` returns `residency` so
+`/verify` hides the return action and explains the one-way pass, and a closed one-way pass reports
+`exit_state = 'returned'`.
+**Alternatives** (a) keep the round trip for everyone — rejected: it manufactures a state no one
+can leave and a gate action that cannot happen; (b) a separate `one_way` flag on the application —
+rejected as a second source of truth for a fact residency already carries (staff applicants are
+one-way for the same reason); (c) let a return scan complete both residencies — rejected: it would
+hide the fact that a day scholar never returned, and would make the return-scan count meaningless.
+**Consequences** A day-scholar pass is consumed at the exit and its application is terminal there;
+hostellers keep exit → return → `completed`. If the institution ever starts scanning day scholars
+back in, that is a new decision here plus a residency-aware gate change, not a UI toggle.
+
+### D-031 — A pending request terminates at its expected return time · **Active** · 2026-12-09
+**Context** A request that nobody decided stayed `submitted`/`under_review` forever. Its window
+closed, its reviewers' queue kept showing it, and the student had no answer — a permanently
+pending row that looked like it might still be approved.
+**Decision** A gate pass still in flight when `expected_return_at` passes is `expired` (`0053`
+adds the enum value in its own migration; `0054` widens the `0024` decided-state CHECK). Two
+consequences are enforced rather than left to a cron: a trigger refuses **any** transition into
+`approved` once the window has passed — reviewers and administrators alike — while rejection,
+withdrawal and the sweep stay legal; and `fn_expire_stale_applications` cancels the open steps,
+sets `expired` + `decided_at = now()`, notifies the student and audits
+`application.cancelled` with `reason: 'expected_return_passed'`. The sweep is `service_role`-only,
+advisory-locked, batched (`for update skip locked`, limit 500) and safe to re-run — proved by a
+second run returning 0 — and it runs from `/api/cron/expire-applications`, registered alongside the
+other two crons in `vercel.json` and pinned by `tests/cron-schedule.test.ts` (a schedule that would
+move with the host per D-026, not a hosting decision of its own).
+**Alternatives** (a) lazy expiry on read — rejected: a read must never write, and the reviewer
+queue is a read; (b) block expiry and let the admin reject — rejected: leaves the state that
+prompted the change; (c) reuse `rejected` — rejected: nobody rejected it, and the student's history
+must distinguish "the window closed" from "a reviewer said no".
+**Consequences** The queue cannot grow stale rows, and analytics no longer counts a dead request as
+pending. An application whose window has passed cannot be rescued by an override (D-032 is about
+*who* decides, not *when*). Relaxation requests are deliberately out of scope: their window is an
+absence period, not a gate trip (D-033).
+
+### D-032 — Admin override is an explicit, audited action, not a relaxed guard · **Active** · 2026-12-09
+**Context** Staff leave and chains get stuck: the assigned approver is on leave, the HOD has
+changed, and the request sits with no reachable decider. Admins need to unblock it — but the
+existing reviewer guards (role, department, lowest-step, chain order) are the authorization
+boundary, and weakening them to accommodate an admin would weaken them for everyone.
+**Decision** A separate `fn_admin_decide_application(uuid, text, text)` accepts `approve` or
+`reject` from an admin only. `fn_decide_application` is untouched. The override takes the row
+`FOR UPDATE`, refuses a request not in flight, marks every open step `cancelled` — **never
+`approved`**, because no approver approved it — then flips the application, and records both an
+`admin_override` approval action and an `application.admin_override` audit row carrying the prior
+status and the number of steps closed. The `0054` overdue trigger still fires: an override changes
+who may decide, never when.
+**Alternatives** (a) let admins call `fn_decide_application` by admitting `admin` in its guards —
+rejected: every reviewer call site would inherit a wider role check, and the timeline would show an
+admin as an approver; (b) mutate the chain to add the admin as a step — rejected: it rewrites the
+record of what was configured; (c) a database-superuser escape hatch — unobservable and unauditable.
+**Consequences** An override is visible and attributable in both the student-facing timeline and
+the audit log, and the "no step claims an approval that did not happen" invariant holds. Admins
+with an admin read policy can review the application and its documents first (the admin
+applications surface reuses the reviewer's read-only detail component), so the decision is made on
+the same evidence a reviewer would have seen.
+
+### D-033 — Attendance relaxation is a column on `gate_pass_applications`, not a parallel table · **Active** · 2026-12-09
+**Context** The follow-up batch added a second student request: attendance relaxation (a medical
+absence approved by a chosen coordinator). Modelled as its own table it would need its own status
+machine, document store, history, notifications and audit — five near-copies of machinery that
+already exists, and a second place for the pass pipeline to leak into.
+**Decision** `request_kind` (`gate_pass` | `attendance_relaxation`) plus `request_type` (default
+`gate_pass`) and `coordinator_id` on the existing applications table. A relaxation is submitted by
+`fn_submit_relaxation_request` (medical document **required**, chosen coordinator resolved from
+`fn_faculty_directory`), routed as a single `faculty` step assigned to that coordinator, and decided
+through the same `fn_decide_application` — which gains `escalate` for this kind only. The cost of
+sharing the table is paid explicitly: a trigger refuses to issue a pass for a relaxation row, and
+the expiry sweep and overdue-approval trigger consider gate passes only. The assigned coordinator's
+read scope (who may teach outside the applicant's department) comes from SECURITY DEFINER helpers
+`fn_application_assigned_to` / `fn_profile_is_assigned_applicant`, following `0043`, because a
+policy on `applications` that subqueries `approval_steps` re-enters the step policies and recurses.
+**Alternatives** (a) a separate `relaxation_requests` table — rejected: five copies of the workflow
+for one different field set, and `approval_actions`/`documents` would need a polymorphic key;
+(b) reuse `reason = 'medical'` on a gate pass — rejected: a relaxation has no departure or gate
+scan, and issuing a pass for it would be wrong; (c) a JSON `kind` column with no enum — rejected:
+the pipeline branch must be a constraint, not a convention.
+**Consequences** One history, one audit trail, one document pipeline. The trade is mitigated, not
+ignored: the pass pipeline, the expiry sweep and the overdue guard each name the kind they serve.
+**UI landed 2026-12-11** — student tab at `/student/apply?type=relaxation`, coordinator picker
+from `fn_faculty_directory`, required medical document, and `escalate` ("Forward to HOD") in the
+decision panel for a relaxation faculty step only; verified end to end on the dev stack (chain
+`1:faculty:cancelled → 2:hod:approved`, no gate pass, no QR). One knowing deviation remains in
+`0055`'s admin override, whose rejection notice still names a gate pass (KI-045).

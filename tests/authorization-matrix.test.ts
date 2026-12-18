@@ -67,6 +67,7 @@ describe("identity resolution", () => {
     ["hod", U.hodCse],
     ["security", U.security],
     ["admin", U.admin],
+    ["warden", U.warden],
   ])("resolves %s from the session, not from client state", (role, uid) => {
     expect(
       scalar(
@@ -310,7 +311,7 @@ describe("privilege escalation through RPCs", () => {
           `select public.fn_decide_application('${U.appCseMedical}', 'approve', null);`,
         ),
       ),
-    ).toMatch(/Only faculty or HOD members may decide applications/i);
+    ).toMatch(/Only faculty, HOD or warden members may decide applications/i);
   });
 
   it("students and faculty cannot record gate events", () => {
@@ -332,7 +333,7 @@ describe("privilege escalation through RPCs", () => {
           `select public.fn_submit_application('personal'::gate_reason, now() + interval '2 hours', now() + interval '3 hours', 'security probe', '[]'::jsonb);`,
         ),
       ),
-    ).toMatch(/Only day-scholar students and teaching staff may submit applications/i);
+    ).toMatch(/Only students and teaching staff may submit applications/i);
   });
 
   it("the security role is authorized to record gate events", () => {
@@ -342,17 +343,97 @@ describe("privilege escalation through RPCs", () => {
     ).toContain("invalid_token");
   });
 
-  it("hosteller students are refused by the workflow, not by the UI", () => {
-    const hosteller = "00000000-0000-0000-0000-000000000007";
+  it("admits a hosteller and routes the request to the warden", () => {
+    // Two statements on purpose: a volatile function's inserts are not visible
+    // to the rest of its own statement, so the chain is read afterwards.
+    const out = psql(
+      roleSql(
+        "authenticated",
+        U.studentHostel,
+        `select 1 from public.fn_submit_application(
+           'personal'::gate_reason,
+           now() + interval '2 hours',
+           now() + interval '3 hours',
+           'hostel chain probe',
+           '[]'::jsonb
+         );
+         select string_agg(s.approver_role::text, ',' order by s.step_order)
+           from public.approval_steps s
+          where s.application_id = (
+            select id from public.gate_pass_applications
+             where student_id = auth.uid()
+             order by submitted_at desc limit 1
+          );`,
+      ),
+    );
+    expect(out.split("\n").at(-1)).toBe("warden");
+  });
+
+  it("keeps the warden inside hosteller work", () => {
+    // A warden step is the only thing that puts an application in warden scope;
+    // the seeded applications have none, so the fixture creates one.
+    const setup = `
+      insert into public.gate_pass_applications (
+        id, student_id, department_id, reason, departure_at, expected_return_at, explanation
+      ) values (
+        '00000000-0000-4000-8000-0000000000bb', '${U.studentHostel}', '${U.deptCse}',
+        'personal', now() + interval '2 hours', now() + interval '3 hours', 'warden scope probe'
+      );
+      insert into public.approval_steps (application_id, step_order, approver_role, department_id)
+      values ('00000000-0000-4000-8000-0000000000bb', 1, 'warden', '${U.deptCse}');
+    `;
+
+    expect(
+      scalar(
+        "authenticated",
+        U.warden,
+        `count(*) from public.gate_pass_applications
+          where id = '00000000-0000-4000-8000-0000000000bb'`,
+        setup,
+      ),
+    ).toBe("1");
+    // …and a day-scholar application stays out of it.
+    expect(
+      scalar(
+        "authenticated",
+        U.warden,
+        `count(*) from public.gate_pass_applications where id = '${U.appCseMedical}'`,
+        setup,
+      ),
+    ).toBe("0");
+  });
+
+  it("the HOD may decide a warden step; faculty may not", () => {
+    const setup = `
+      insert into public.gate_pass_applications (
+        id, student_id, department_id, reason, departure_at, expected_return_at, explanation
+      ) values (
+        '00000000-0000-4000-8000-0000000000bc', '${U.studentHostel}', '${U.deptCse}',
+        'personal', now() + interval '2 hours', now() + interval '3 hours', 'warden decision probe'
+      );
+      insert into public.approval_steps (application_id, step_order, approver_role, department_id)
+      values ('00000000-0000-4000-8000-0000000000bc', 1, 'warden', '${U.deptCse}');
+    `;
+
     expect(
       psqlFailure(
         roleSql(
           "authenticated",
-          hosteller,
-          `select public.fn_submit_application('personal'::gate_reason, now() + interval '2 hours', now() + interval '3 hours', 'hostel probe', '[]'::jsonb);`,
+          U.facultyCse,
+          `select public.fn_decide_application('00000000-0000-4000-8000-0000000000bc', 'approve');`,
+          setup,
         ),
       ),
-    ).toMatch(/Hosteller students are not eligible for gate passes/i);
+    ).toMatch(/warden or the HOD/i);
+
+    expect(
+      scalar(
+        "authenticated",
+        U.hodCse,
+        `(public.fn_decide_application('00000000-0000-4000-8000-0000000000bc', 'approve')).status::text`,
+        setup,
+      ),
+    ).toBe("approved");
   });
 });
 
@@ -419,7 +500,7 @@ describe("record-id and body tampering", () => {
           `select public.fn_decide_application('${U.appCseMedical}', 'approve', null);`,
         ),
       ),
-    ).toMatch(/Only faculty or HOD members may decide applications/i);
+    ).toMatch(/Only faculty, HOD or warden members may decide applications/i);
   });
 
   it("the public verification payload never carries medical or storage detail", () => {
@@ -462,7 +543,7 @@ describe("suspended account", () => {
           deactivate(U.facultyCse),
         ),
       ),
-    ).toMatch(/Only faculty or HOD members may decide applications/i);
+    ).toMatch(/Only faculty, HOD or warden members may decide applications/i);
   });
 
   it("a suspended security officer cannot record gate events", () => {

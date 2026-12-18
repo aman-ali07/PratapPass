@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { chooseDecision, fillApplicationWindow } from "./fixtures";
+
 const DEMO_PASSWORD = "DemoPassw0rd!";
 const STUDENT = { email: "aarav.demo@pratappass.test" };
 const FACULTY = { email: "faculty.demo@pratappass.test" };
@@ -20,14 +22,6 @@ async function signIn(page: Page, email: string) {
 async function signOut(page: Page) {
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login/);
-}
-
-/** `datetime-local` wants `YYYY-MM-DDTHH:mm` in the browser's zone. */
-function localInputValue(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
 }
 
 /**
@@ -68,10 +62,11 @@ test("application is approved by faculty and HOD, then verified and recorded at 
   const departure = nextWholeMinute(60);
   await page.getByLabel("Reason", { exact: true }).click();
   await page.getByRole("option", { name: "Personal" }).click();
-  await page.getByLabel("Departure at").fill(localInputValue(departure));
-  await page
-    .getByLabel("Expected return")
-    .fill(localInputValue(new Date(departure.getTime() + 5 * 60 * 60 * 1000)));
+  await fillApplicationWindow(
+    page,
+    departure,
+    new Date(departure.getTime() + 5 * 60 * 60 * 1000),
+  );
   await page.getByLabel("Explanation").fill(explanation);
   await page.getByRole("button", { name: "Submit application" }).click();
   await expect(page).toHaveURL(/\/student\?submitted=/);
@@ -84,6 +79,7 @@ test("application is approved by faculty and HOD, then verified and recorded at 
   await signIn(page, FACULTY.email);
   await page.goto(`/approver/requests/${applicationId}`);
   await expect(page.getByRole("heading", { name: "Personal gate pass" })).toBeVisible();
+  await chooseDecision(page, "Approve");
   await page.getByRole("button", { name: "Approve this step" }).click();
   // The step is now the HOD's — the faculty no longer sees a decision panel.
   // `CardTitle` renders a div (shadcn), so match the text, not a heading role.
@@ -94,6 +90,7 @@ test("application is approved by faculty and HOD, then verified and recorded at 
   await signOut(page);
   await signIn(page, HOD.email);
   await page.goto(`/approver/requests/${applicationId}`);
+  await chooseDecision(page, "Approve");
   await page.getByRole("button", { name: "Approve this step" }).click();
   await expect(page.getByText("Approved", { exact: true }).first()).toBeVisible();
 
@@ -122,5 +119,5 @@ test("application is approved by faculty and HOD, then verified and recorded at 
   // The verdict header is also a live region (KI-034), so target the
   // acknowledgement by its text instead of matching every role="status".
   await expect(page.getByRole("status").filter({ hasText: "Exit recorded." })).toBeVisible();
-  await expect(page.getByText("Exited", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Exited — pass complete").first()).toBeVisible();
 });

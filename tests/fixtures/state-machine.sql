@@ -83,12 +83,12 @@ begin
   perform pg_temp.expect_error(
     format('select public.fn_decide_application(%L, %L)',
       current_setting('test.app2')::uuid, 'approve'),
-    '%Only faculty or HOD members may decide applications%',
+    '%Only faculty, HOD or warden members may decide applications%',
     'unauthorized: a student cannot decide');
   perform pg_temp.expect_error(
     format('select public.fn_decide_application(%L, %L)',
       current_setting('test.app2')::uuid, 'approve'),
-    '%Only faculty or HOD members may decide applications%',
+    '%Only faculty, HOD or warden members may decide applications%',
     'unauthorized: a foreign student cannot decide');
 end $$;
 select set_config(
@@ -117,7 +117,7 @@ begin
   -- Validation happens before the write: the state must not move.
   perform pg_temp.expect_error(
     format('select public.fn_decide_application(%L, %L, %L)', v_app2, 'request_info', ''),
-    '%Remarks are required when rejecting or requesting information%',
+    '%Remarks are required when rejecting, escalating or requesting information%',
     'request_info: remarks required');
 end $$;
 reset role;
@@ -359,7 +359,7 @@ declare v_app1 uuid := current_setting('test.app1')::uuid;
 begin
   perform pg_temp.expect_error(
     format('select public.fn_decide_application(%L, %L)', v_app1, 'reject'),
-    '%Remarks are required when rejecting or requesting information%',
+    '%Remarks are required when rejecting, escalating or requesting information%',
     'reject: remarks required');
   perform public.fn_decide_application(v_app1, 'reject', 'Missing supporting note');
 end $$;
@@ -512,7 +512,7 @@ begin
   perform pg_temp.expect_eq(v_count::text, '1', 'gate: expired exit is logged');
 end $$;
 
--- 3) Open window: valid exit, duplicate exit, and a verify that sees it.
+-- 3) Open window: valid exit closes a one-way (day-scholar) trip.
 update public.gate_passes
    set valid_from = now() - interval '1 hour', expires_at = now() + interval '1 hour'
  where id = current_setting('test.pass2')::uuid;
@@ -528,15 +528,24 @@ begin
     'gate: payload never carries the reason');
   v_result := public.fn_gate_record(v_code, 'exit');
   perform pg_temp.expect_eq(v_result->>'result', 'already_exited', 'gate: duplicate exit');
+  -- 0051: the holder is a day scholar, so the exit completed the application
+  -- and the read-only view reports the trip as closed rather than exited.
   perform pg_temp.expect_eq(public.fn_gate_verify(v_code)->>'result',
-    'already_exited', 'gate: verify sees the exited pass');
+    'already_returned', 'gate: verify sees the one-way trip as closed');
+  perform pg_temp.expect_eq(public.fn_gate_verify(v_code)->>'exit_state',
+    'returned', 'gate: one-way exit state is returned');
 end $$;
 reset role;
 do $$
 declare
   v_pass uuid := current_setting('test.pass2')::uuid;
+  v_status text;
   v_count int;
 begin
+  select status::text into v_status from public.gate_pass_applications
+   where id = current_setting('test.app2')::uuid;
+  perform pg_temp.expect_eq(v_status, 'completed',
+    'gate: a one-way exit completes the application');
   select count(*) into v_count from public.gate_verification_logs
    where pass_id = v_pass and event = 'exit' and result = 'valid';
   perform pg_temp.expect_eq(v_count::text, '1', 'gate: exactly one valid exit row');
@@ -562,19 +571,75 @@ declare v_status text;
 begin
   select status::text into v_status from public.gate_pass_applications
    where id = current_setting('test.app2')::uuid;
-  perform pg_temp.expect_eq(v_status, 'approved', 'gate: revocation does not complete the app');
+  perform pg_temp.expect_eq(v_status, 'completed',
+    'gate: revocation after a one-way exit leaves the completed app closed');
 end $$;
 
--- 5) Un-revoke, then a valid return completes the application; replay refused.
+-- 5) Un-revoke; the one-way pass still refuses a return (0051).
 update public.gate_passes set revoked_at = null where id = current_setting('test.pass2')::uuid;
 set local role authenticated;
 do $$
 declare v_code text := current_setting('test.pass2_code');
 begin
   perform pg_temp.expect_eq(public.fn_gate_record(v_code, 'return')->>'result',
-    'valid', 'gate: return valid');
+    'staff_rejected', 'gate: one-way pass refuses a return');
+end $$;
+reset role;
+do $$
+declare
+  v_count int;
+begin
+  select count(*) into v_count from public.gate_verification_logs
+   where pass_id = current_setting('test.pass2')::uuid
+     and event = 'return' and result = 'valid';
+  perform pg_temp.expect_eq(v_count::text, '0', 'gate: no valid return on a one-way pass');
+end $$;
+
+-- 5b) A hosteller round trip: exit leaves the app approved, the return closes
+--     it. The pass is created directly because this block isolates the gate
+--     state machine from the approval chain (already covered above).
+insert into public.gate_pass_applications (
+  id, student_id, department_id, reason, departure_at, expected_return_at,
+  explanation, status, submitted_at, decided_at
+) values (
+  '00000000-0000-0000-0000-00000000ab02',
+  :'studentHostel', :'deptCse', 'personal', now() - interval '1 hour',
+  now() + interval '2 hours', 'state-machine QA: hosteller round trip', 'approved',
+  now(), now()
+);
+
+select p.pass_code as round_pass_code
+from public.fn_issue_pass('00000000-0000-0000-0000-00000000ab02') p \gset
+select set_config('test.round_pass_code', :'round_pass_code', true) as _ \gset
+
+do $$
+declare
+  v_app uuid := '00000000-0000-0000-0000-00000000ab02';
+begin
+  perform pg_temp.expect_eq(
+    (select status::text from public.gate_pass_applications where id = v_app),
+    'approved', 'gate: hosteller round-trip starts approved');
+end $$;
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  jsonb_build_object('sub', :'security', 'role', 'authenticated')::text, true
+) as _ \gset
+do $$
+declare
+  v_code text := current_setting('test.round_pass_code', true);
+begin
+  perform pg_temp.expect_eq(public.fn_gate_record(v_code, 'exit')->>'result',
+    'valid', 'gate: hosteller exit valid');
+  perform pg_temp.expect_eq(public.fn_gate_verify(v_code)->>'result',
+    'already_exited', 'gate: hosteller verify sees the exit');
+  perform pg_temp.expect_eq(public.fn_gate_verify(v_code)->>'exit_state',
+    'exited', 'gate: hosteller exit state is exited');
   perform pg_temp.expect_eq(public.fn_gate_record(v_code, 'return')->>'result',
-    'already_returned', 'gate: duplicate return');
+    'valid', 'gate: hosteller return valid');
+  perform pg_temp.expect_eq(public.fn_gate_record(v_code, 'return')->>'result',
+    'already_returned', 'gate: duplicate hosteller return');
 end $$;
 reset role;
 do $$
@@ -583,10 +648,11 @@ declare
   v_count int;
 begin
   select status::text into v_status from public.gate_pass_applications
-   where id = current_setting('test.app2')::uuid;
-  perform pg_temp.expect_eq(v_status, 'completed', 'gate: return completes the app');
+   where id = '00000000-0000-0000-0000-00000000ab02';
+  perform pg_temp.expect_eq(v_status, 'completed', 'gate: hosteller return completes the app');
   select count(*) into v_count from public.gate_verification_logs
-   where pass_id = current_setting('test.pass2')::uuid
+   where pass_id = (select id from public.gate_passes
+                    where application_id = '00000000-0000-0000-0000-00000000ab02')
      and event = 'return' and result = 'valid';
   perform pg_temp.expect_eq(v_count::text, '1', 'gate: exactly one valid return row');
 end $$;

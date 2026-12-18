@@ -39,7 +39,9 @@ export async function GET(
   const admin = createSupabaseAdminClient();
   const { error: docError, data: doc } = await admin
     .from("medical_documents")
-    .select("id, storage_path, application_id, application:gate_pass_applications(department_id, student_id)")
+    .select(
+      "id, storage_path, application_id, application:gate_pass_applications(department_id, student_id, approval_steps(approver_role))",
+    )
     .eq("id", id)
     .maybeSingle();
   if (docError) {
@@ -60,8 +62,14 @@ export async function GET(
   // deactivated account keeps a valid JWT until it expires (migration 0037).
   const role = profile?.is_active ? profile.role : null;
   const isApplicant = role === "student" || role === "faculty" || role === "hod";
+  // A warden decides the hosteller request that owns the document (0042); they
+  // get nothing outside applications whose chain carries a warden step.
+  const isWardenScope =
+    role === "warden" &&
+    (doc.application.approval_steps ?? []).some((step) => step.approver_role === "warden");
   const scopeOk =
     role === "admin" ||
+    isWardenScope ||
     (isApplicant && doc.application.student_id === user.id) ||
     ((role === "faculty" || role === "hod") &&
       profile?.department_id === doc.application.department_id);

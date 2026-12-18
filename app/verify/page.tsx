@@ -2,6 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { signOutAction } from "@/app/student/actions";
+import { PassWindow } from "@/components/gate/pass-window";
+import {
+  RecentVerifications,
+  type RecentVerification,
+} from "@/components/gate/recent-verifications";
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +19,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { LoadError } from "@/components/ui/load-error";
 import { formatInstant } from "@/lib/format";
 import { type GateResult, isGateResult } from "@/lib/gate/results";
 import {
@@ -103,11 +109,36 @@ const RESULT_UI: Record<GateResult, ResultUi> = {
  * on the page.
  */
 
+/**
+ * 0051: a day scholar (and a staff applicant) has a one-way pass — the valid
+ * exit IS the completed trip, so the shared "already_returned" verdict would
+ * tell the guard the student came back. This is the same verdict in one-way
+ * words, used only when the pass has no return leg.
+ */
+const ONE_WAY_COMPLETE: ResultUi = {
+  title: "Exit recorded — pass complete",
+  label: "Exit recorded",
+  detail:
+    "This is a day pass: the exit was recorded and the trip is complete. Nothing else needs scanning.",
+  variant: "secondary",
+};
+
 const EXIT_STATE_LABELS: Record<GatePassSummary["exitState"], string> = {
   not_exited: "Not exited",
   exited: "Exited",
   returned: "Returned",
 };
+
+/** A one-way pass never "returns", so its final state is worded as an exit. */
+function exitStateLabel(
+  exitState: GatePassSummary["exitState"],
+  residency: GatePassSummary["residency"],
+): string {
+  if (residency !== "hosteller" && exitState === "returned") {
+    return "Exited — pass complete";
+  }
+  return EXIT_STATE_LABELS[exitState];
+}
 
 const EVENT_LABELS: Record<GateEvent, string> = {
   exit: "Exit",
@@ -231,7 +262,12 @@ export default async function VerifyPage({
   const resolved =
     verification && verification.result !== "invalid_token" ? verification : null;
   const passSummary = resolved?.pass ?? null;
-  const resultUi = verification ? RESULT_UI[verification.result] : null;
+  const oneWay = passSummary !== null && passSummary.residency !== "hosteller";
+  const resultUi = verification
+    ? oneWay && verification.result === "already_returned"
+      ? ONE_WAY_COMPLETE
+      : RESULT_UI[verification.result]
+    : null;
 
   const canRecordExit =
     isGateStaff &&
@@ -241,11 +277,23 @@ export default async function VerifyPage({
   const canRecordReturn =
     isGateStaff &&
     resolved !== null &&
+    resolved.pass.residency === "hosteller" &&
     resolved.pass.exitState === "exited" &&
     resolved.result !== "revoked";
   const canRecordRejection =
     isGateStaff && resolved !== null && resolved.result !== "already_returned";
   const canRecord = canRecordExit || canRecordReturn || canRecordRejection;
+  // Passed to the countdown so the server render and the first client render
+  // agree; the component then ticks on the device clock (S-12).
+  const serverNow = new Date().toISOString();
+
+  // S-13: only gate staff, and a failure here must never block the verdict that
+  // is already on screen — the list is an aid, not evidence.
+  let recentVerifications: RecentVerification[] = [];
+  if (isGateStaff) {
+    const { data } = await supabase.rpc("fn_gate_recent_verifications", { p_limit: 5 });
+    if (data) recentVerifications = data;
+  }
 
   return (
     <div className="flex min-h-svh flex-col">
@@ -308,6 +356,12 @@ export default async function VerifyPage({
               <CardTitle className="text-base">Verification unavailable</CardTitle>
               <CardDescription>{verificationError}</CardDescription>
             </CardHeader>
+            <CardContent>
+              <LoadError
+                title="The check did not complete, so no entry was recorded."
+                detail="This is usually a short connection problem on the gate device. Try again before making a decision."
+              />
+            </CardContent>
           </Card>
         )}
 
@@ -384,13 +438,27 @@ export default async function VerifyPage({
                   {resultUi.label}
                 </Badge>
                 <span className="text-sm text-muted-foreground">
-                  {EXIT_STATE_LABELS[passSummary.exitState]}
+                  {exitStateLabel(passSummary.exitState, passSummary.residency)}
                 </span>
               </div>
               <CardTitle className="text-xl">{resultUi.title}</CardTitle>
               <CardDescription>{resultUi.detail}</CardDescription>
+              <PassWindow
+                serverResult={resolved.result}
+                fromIso={passSummary.validFrom}
+                toIso={passSummary.expiresAt}
+                serverNow={serverNow}
+              />
             </CardHeader>
             <CardContent>
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                <Button render={<Link href="/verify" />} size="sm">
+                  Scan next pass
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  Clears this result and shows the pass-code box again.
+                </span>
+              </div>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
                 <div>
                   <dt className="text-muted-foreground">Holder</dt>
@@ -407,7 +475,7 @@ export default async function VerifyPage({
                 <div>
                   <dt className="text-muted-foreground">Gate status</dt>
                   <dd className="font-medium">
-                    {EXIT_STATE_LABELS[passSummary.exitState]}
+                    {exitStateLabel(passSummary.exitState, passSummary.residency)}
                   </dd>
                 </div>
                 <div>
@@ -477,6 +545,10 @@ export default async function VerifyPage({
             </CardContent>
           </Card>
         )}
+
+        {/* S-13 — gate staff only; the RPC returns no rows (and raises) for
+            anyone else, so this renders nothing on a student's own device. */}
+        <RecentVerifications rows={recentVerifications} />
 
         {probe && (
           <p className="mt-6 text-sm text-muted-foreground">

@@ -195,14 +195,15 @@ export function UserFields({
               name="residency"
               defaultValue={residency ?? ""}
               aria-describedby={`${id}-residency-hint`}
-              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+              className="h-8 max-sm:min-h-11 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
             >
               <option value="">Not recorded</option>
               <option value="day_scholar">Day scholar</option>
               <option value="hosteller">Hosteller</option>
             </select>
             <p id={`${id}-residency-hint`} className="text-xs text-muted-foreground">
-              Only day scholars can request gate passes.
+              Hostellers are reviewed by the warden; day scholars follow the
+              department chain.
             </p>
             {fieldError("residency") && (
               <p role="alert" className="text-sm text-destructive">

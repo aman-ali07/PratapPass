@@ -19,10 +19,10 @@ import { env } from "@/lib/env";
 import { fieldErrorsFrom } from "@/lib/validation/field-errors";
 import {
   type SignInInput,
-  type SignUpInput,
   passwordResetRequestSchema,
   passwordUpdateSchema,
   signInSchema,
+  signUpFacultySchema,
   signUpSchema,
 } from "@/lib/validation/auth";
 
@@ -69,22 +69,57 @@ function friendlyAuthError(message: string, fallback: string): string {
   return mapped ?? fallback;
 }
 
-export async function signUpStudent(
+/** Normalized signup payload: the student-only fields are absent for staff. */
+type AccountDraft = {
+  role: "student" | "faculty";
+  fullName: string;
+  departmentId: string;
+  email: string;
+  password: string;
+  rollNumber?: string;
+  residency?: string;
+};
+
+/**
+ * One registration form serves both applicant roles (0057). A student supplies
+ * a roll number and residency; a faculty member supplies neither and is
+ * created unverified, so they can file their own gate pass immediately but
+ * decide nothing. `role` is read from the form, then validated against the
+ * matching schema — the DB trigger whitelists it again (a client can always
+ * POST anything).
+ */
+export async function signUp(
   _prevState: AuthActionState,
   formData: FormData,
 ): Promise<AuthActionState> {
-  const parsed = signUpSchema.safeParse({
-    fullName: String(formData.get("fullName") ?? ""),
-    rollNumber: String(formData.get("rollNumber") ?? ""),
-    residency: String(formData.get("residency") ?? ""),
-    email: String(formData.get("email") ?? ""),
-    password: String(formData.get("password") ?? ""),
-  });
+  const requestedRole = String(formData.get("role") ?? "student");
 
-  if (!parsed.success) {
-    return failure("Please fix the highlighted fields.", fieldErrorsFrom(parsed.error), formData);
+  let draft: AccountDraft;
+  if (requestedRole === "faculty") {
+    const parsed = signUpFacultySchema.safeParse({
+      fullName: String(formData.get("fullName") ?? ""),
+      departmentId: String(formData.get("departmentId") ?? ""),
+      email: String(formData.get("email") ?? ""),
+      password: String(formData.get("password") ?? ""),
+    });
+    if (!parsed.success) {
+      return failure("Please fix the highlighted fields.", fieldErrorsFrom(parsed.error), formData);
+    }
+    draft = { ...parsed.data, role: "faculty" };
+  } else {
+    const parsed = signUpSchema.safeParse({
+      fullName: String(formData.get("fullName") ?? ""),
+      rollNumber: String(formData.get("rollNumber") ?? ""),
+      departmentId: String(formData.get("departmentId") ?? ""),
+      residency: String(formData.get("residency") ?? ""),
+      email: String(formData.get("email") ?? ""),
+      password: String(formData.get("password") ?? ""),
+    });
+    if (!parsed.success) {
+      return failure("Please fix the highlighted fields.", fieldErrorsFrom(parsed.error), formData);
+    }
+    draft = { ...parsed.data, role: "student" };
   }
-  const input = parsed.data satisfies SignUpInput;
 
   const supabase = await createSupabaseServerClient();
   const fingerprint = callerFingerprint(await headers());
@@ -95,25 +130,31 @@ export async function signUpStudent(
 
   // Roll numbers are unique across profiles; anon users cannot read profiles,
   // so the boundary check lives in this SECURITY DEFINER RPC (SECURITY.md §5).
-  const { data: available, error: checkError } = await supabase.rpc(
-    "check_roll_number_available",
-    { candidate: input.rollNumber },
-  );
-  if (checkError) {
-    return failure("Could not verify the roll number — please try again.", {}, formData);
-  }
-  if (!available) {
-    return failure("This roll number is already registered.", { rollNumber: ["Already in use"] }, formData);
+  // Staff have no roll number, so the check only applies to students.
+  if (draft.role === "student" && draft.rollNumber) {
+    const { data: available, error: checkError } = await supabase.rpc(
+      "check_roll_number_available",
+      { candidate: draft.rollNumber },
+    );
+    if (checkError) {
+      return failure("Could not verify the roll number — please try again.", {}, formData);
+    }
+    if (!available) {
+      return failure("This roll number is already registered.", { rollNumber: ["Already in use"] }, formData);
+    }
   }
 
   const { data, error } = await supabase.auth.signUp({
-    email: input.email,
-    password: input.password,
+    email: draft.email,
+    password: draft.password,
     options: {
       data: {
-        full_name: input.fullName,
-        roll_number: input.rollNumber,
-        residency: input.residency,
+        role: draft.role,
+        full_name: draft.fullName,
+        department_id: draft.departmentId,
+        ...(draft.role === "student"
+          ? { roll_number: draft.rollNumber, residency: draft.residency }
+          : {}),
       },
     },
   });
@@ -128,7 +169,7 @@ export async function signUpStudent(
 
   // When email confirmation is enabled (cloud projects), signUp returns the
   // user without a session — the auth.users trigger has already created the
-  // student profile row.
+  // profile row.
   if (data.user && !data.session) {
     return {
       status: "needs-email-confirmation",
@@ -137,7 +178,9 @@ export async function signUpStudent(
     };
   }
 
-  redirect(landingPathForRole("student"));
+  // Both applicant roles land on the request surface: an unverified faculty
+  // member has no queue to see, so sending them to /approver would bounce.
+  redirect("/student");
 }
 
 export async function signIn(
@@ -181,20 +224,25 @@ export async function signIn(
   }
 
   // Role-aware landing (KI-017): staff must not start on the student dashboard.
+  // `is_verified` matters for a self-registered faculty account (0057): it has
+  // applicant rights only, so `/approver` would bounce it right back.
   let role: string | null = null;
+  let isVerified = true;
   if (data.user) {
     const { data: profile } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, is_verified")
       .eq("id", data.user.id)
       .maybeSingle();
     role = profile?.role ?? null;
+    isVerified = profile?.is_verified ?? true;
   }
 
   // `next` is generated by middleware for protected-path redirects; re-validate
   // here because FormData values are user-controlled.
   redirect(
-    sanitizeRedirectPath(String(formData.get("next") ?? "")) ?? landingPathForRole(role),
+    sanitizeRedirectPath(String(formData.get("next") ?? "")) ??
+      landingPathForRole(role, isVerified),
   );
 }
 
@@ -308,9 +356,9 @@ export async function updatePassword(
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, is_verified")
     .eq("id", user.id)
     .maybeSingle();
 
-  redirect(landingPathForRole(profile?.role));
+  redirect(landingPathForRole(profile?.role, profile?.is_verified));
 }

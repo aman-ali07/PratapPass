@@ -12,7 +12,7 @@ export const REASON_LABELS: Record<GateReason, string> = {
   other: "Other",
 };
 
-const APP_STATUS_UI: Record<
+export const APP_STATUS_UI: Record<
   AppStatus,
   { label: string; variant: "default" | "secondary" | "destructive" | "outline"; className?: string }
 > = {
@@ -26,6 +26,10 @@ const APP_STATUS_UI: Record<
   },
   approved: { label: "Approved", variant: "default" },
   rejected: { label: "Rejected", variant: "destructive" },
+  withdrawn: { label: "Withdrawn", variant: "outline" },
+  // Closed by the clock, not by a person: the return time passed before anyone
+  // decided, so it must not read like a reviewer's rejection.
+  expired: { label: "Expired", variant: "outline", className: "text-muted-foreground" },
   completed: { label: "Completed", variant: "secondary" },
 };
 
@@ -34,6 +38,23 @@ export function StatusBadge({ status }: { status: AppStatus }) {
   return (
     <Badge variant={ui.variant} className={ui.className}>
       {ui.label}
+    </Badge>
+  );
+}
+
+/**
+ * Emergency requests take the expedited chain (straight to the HOD), which only
+ * helps if the reviewer notices them. The badge marks the queue row and the
+ * detail header; the queue also sorts these first.
+ */
+export function PriorityBadge() {
+  return (
+    <Badge
+      variant="outline"
+      className="border-destructive/40 bg-destructive/10 text-destructive"
+      title="Emergency request — expedited to the HOD"
+    >
+      Urgent
     </Badge>
   );
 }
@@ -71,6 +92,7 @@ export function StepBadge({ status }: { status: StepStatus }) {
 export const STEP_ROLE_LABELS: Record<string, string> = {
   faculty: "Faculty review",
   hod: "HOD approval",
+  warden: "Warden or HOD approval",
 };
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -78,4 +100,7 @@ export const ACTION_LABELS: Record<string, string> = {
   reject: "Rejected",
   request_info: "Requested information",
   provide_info: "Student provided information",
+  withdraw: "Student withdrew the request",
+  admin_override: "Administrator decided directly",
+  escalated: "Forwarded to the HOD",
 };

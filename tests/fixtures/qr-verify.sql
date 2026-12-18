@@ -132,9 +132,11 @@ begin
   v_payload := public.fn_gate_verify(current_setting('test.raw_token'));
   select string_agg(k, ',' order by k) into v_keys from jsonb_object_keys(v_payload) k;
   perform pg_temp.expect_eq(v_keys,
-    'department,exit_state,expires_at,holder,pass_code,result,revoked_at,valid_from',
+    'department,exit_state,expires_at,holder,pass_code,residency,result,revoked_at,valid_from',
     'verify: exact payload keys');
   perform pg_temp.expect_eq(v_payload->>'result', 'valid', 'verify: valid');
+  perform pg_temp.expect_eq(v_payload->>'residency', 'day_scholar',
+    'verify: residency is exposed for the gate UX');
   perform pg_temp.expect_eq(v_payload->>'holder', 'Aarav Demo', 'verify: holder');
   perform pg_temp.expect_eq(v_payload->>'department', 'Computer Science & Engineering',
     'verify: department');
@@ -284,9 +286,10 @@ declare
   v_payload jsonb;
 begin
   v_payload := public.fn_gate_verify(current_setting('test.raw_token'));
-  perform pg_temp.expect_eq(v_payload->>'result', 'already_exited',
-    'verify: exited classification');
-  perform pg_temp.expect_eq(v_payload->>'exit_state', 'exited', 'verify: exit state');
+  perform pg_temp.expect_eq(v_payload->>'result', 'already_returned',
+    'verify: one-way exit closes the pass');
+  perform pg_temp.expect_eq(v_payload->>'exit_state', 'returned',
+    'verify: one-way exit state');
 end $$;
 
 set local role authenticated;
@@ -299,8 +302,8 @@ do $$
 begin
   perform pg_temp.expect_eq(
     public.fn_gate_record(current_setting('test.pass_code'), 'return')->>'result',
-    'valid',
-    'verify: return recorded');
+    'staff_rejected',
+    'verify: day-scholar return refused');
 end $$;
 
 set local role anon;

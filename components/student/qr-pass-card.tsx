@@ -7,6 +7,12 @@ import { Button } from "@/components/ui/button";
  * the QR itself is a plain <img> of the server-rendered SVG route; this island
  * exists only for the print/download affordances around it). The QR remains
  * visible when printing — only the action row is hidden via `.no-print`.
+ *
+ * UX S-06: the student's need at the gate is to produce the pass with no
+ * network round trip, so "Save pass to this phone" leads and printing follows.
+ * There is no backend route behind a generic "save" (and none should exist —
+ * the file is the QR route's PNG), so the primary control IS the PNG download;
+ * the hint says what each platform actually does with it.
  */
 export function QrPassCard({
   passId,
@@ -36,26 +42,31 @@ export function QrPassCard({
         Show this QR (or the pass code) at the campus gate. Anyone holding it
         can leave under your name — do not share it.
       </figcaption>
-      <div className="no-print flex flex-wrap items-center justify-center gap-2">
-        <Button type="button" size="sm" onClick={() => window.print()}>
-          Print pass
-        </Button>
+      <div className="no-print grid w-full max-w-xs gap-2">
         <Button
           render={
             <a href={`${qrSrc}?format=png&download=1`} download={`${stem}.png`} />
           }
-          variant="outline"
-          size="sm"
+          className="min-h-11 w-full"
         >
-          Download PNG
+          Save pass to this phone
         </Button>
-        <Button
-          render={<a href={`${qrSrc}?download=1`} download={`${stem}.svg`} />}
-          variant="outline"
-          size="sm"
-        >
-          Download SVG
-        </Button>
+        <p className="text-center text-xs text-muted-foreground">
+          Android saves the image to Downloads. On an iPhone, tap Share, then Save Image. Once
+          saved it works without a network connection — keep it private, like a key.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
+            Print pass
+          </Button>
+          <Button
+            render={<a href={`${qrSrc}?download=1`} download={`${stem}.svg`} />}
+            variant="ghost"
+            size="sm"
+          >
+            Download SVG
+          </Button>
+        </div>
       </div>
     </figure>
   );

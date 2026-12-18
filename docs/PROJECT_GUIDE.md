@@ -283,20 +283,20 @@ database still enforces its own rules.
 |---|---|---|---|
 | `/` | Public | Landing page: hero, four-step request flow, role and security overviews, sign-in and student-registration CTAs. | `app/page.tsx` |
 | `/login` | Public (redirects signed-in users to `/student`) | Email/password sign-in, honors a sanitized `?next=` path. | `app/(auth)/login/page.tsx`, `components/auth/login-form.tsx` |
-| `/register` | Public | Student self-registration with full name, roll number, email, password. | `app/(auth)/register/page.tsx`, `components/auth/register-form.tsx` |
+| `/register` | Public | Student self-registration with full name, roll number, department, email, password. | `app/(auth)/register/page.tsx`, `components/auth/register-form.tsx` |
 | `/student` | Signed-in; students see their data | Dashboard: summary, five recent applications, notifications, 15-second refresh. Staff see honest empty cards. | `app/student/page.tsx`, `components/student/dashboard-poll.tsx` |
 | `/student/apply` | Student | Application form: reason, departure/return, explanation, conditional document input. | `app/student/apply/page.tsx`, `components/student/application-form.tsx` |
 | `/student/requests` | Student | Full application history. | `app/student/requests/page.tsx` |
-| `/student/requests/[id]` | Student, own row | Timeline, remarks, approval chain, document metadata, info-answer form. | `app/student/requests/[id]/page.tsx`, `.../actions.ts` |
+| `/student/requests/[id]` | Student, own row | Timeline, one-line status ("Waiting on Faculty, step 1 of 2"), remarks, approval chain, document metadata, info-answer form. | `app/student/requests/[id]/page.tsx`, `.../actions.ts` |
 | `/student/passes` | Student | List of issued passes. | `app/student/passes/page.tsx` |
 | `/student/passes/[id]` | Student, own pass | QR card, pass details, print/download controls. | `app/student/passes/[id]/page.tsx`, `components/student/qr-pass-card.tsx` |
 | `/approver/requests` | Faculty / HOD | Queue of applications with a reachable pending step in the actor's scope. | `app/approver/requests/page.tsx` |
 | `/approver/requests/[id]` | Faculty / HOD, scoped | Application detail, history, document preview, decision panel when this actor's step is reachable. | `app/approver/requests/[id]/page.tsx`, `components/approver/decision-panel.tsx` |
 | `/approver/history` | Faculty / HOD | The actor's own recorded decisions + processing time. | `app/approver/history/page.tsx` |
-| `/admin` | Admin | Redirects to `/admin/departments`. | `app/admin/page.tsx`, `app/admin/layout.tsx` |
+| `/admin` | Admin | Setup checklist (departments → rules → staff → optional wardens) derived from live counts. | `app/admin/page.tsx`, `app/admin/layout.tsx`, `lib/admin/setup.ts` |
 | `/admin/departments` | Admin | Department list + create form. | `app/admin/departments/page.tsx` |
 | `/admin/departments/[id]` | Admin | Edit + guarded delete (refused while referenced). | `app/admin/departments/[id]/page.tsx` |
-| `/admin/users` | Admin | User directory, search/role filter, staff provisioning. | `app/admin/users/page.tsx` |
+| `/admin/users` | Admin | Paged user directory (25/page), search/role/department filters incl. **Unassigned**, staff provisioning, students-only bulk department assignment. | `app/admin/users/page.tsx` |
 | `/admin/users/[id]` | Admin | Edit role/department/roll/designation; reset password. | `app/admin/users/[id]/page.tsx` |
 | `/admin/rules` | Admin | Global defaults + per-department approval-rule matrix. | `app/admin/rules/page.tsx` |
 | `/admin/rules/[id]` | Admin | Edit chain/document requirement/validity; delete overrides only. | `app/admin/rules/[id]/page.tsx` |
@@ -313,6 +313,7 @@ was never built; profile self-service is limited to name/phone column grants.
 |---|---|
 | `app/layout.tsx` | Root HTML shell, Poppins font, metadata. |
 | `app/admin/layout.tsx` | Calls `requireAdmin()` once for the whole admin section, renders `AdminNav`. |
+| `app/student/layout.tsx` | Renders the shared applicant header/footer and `ApplicantNav`; keeps authorization in each page. |
 | `app/loading.tsx` | Global accessible loading skeleton. |
 | `app/error.tsx` | Client error boundary; logs the error in the browser console and offers retry/home. |
 | `app/not-found.tsx` | Global 404. |
@@ -501,6 +502,7 @@ matching CHECK. Three layers, one number.
 | `ProvideInfoForm` | Client | Answer an information request (1–2000 chars). |
 | `DecisionPanel` | Client (approver folder) | Approve / request info / reject radios + remarks; only mounted when the viewer can act. |
 | `DashboardPoll` | Client | Re-reads the dashboard every 15 seconds with `router.refresh()`, paused while the tab is hidden. |
+| `ApplicantNav` | Client | Persistent Dashboard · Applications · Passes nav shared by every student page; **Review queue** for staff who also apply; hidden in print. |
 | `QrPassCard` | Client | QR image, print button, PNG/SVG download links. |
 | `StatusBadge` | Server | Maps application status to a labelled badge. |
 | `StepBadge` | Server | Maps approval-step status to a badge. |
@@ -516,7 +518,8 @@ matching CHECK. Three layers, one number.
 
 | Component | Type | Purpose |
 |---|---|---|
-| `AdminNav` | Client | Section switcher; highlights the active route. |
+| `AdminNav` | Client | Section switcher (Setup first); highlights the active route. |
+| `BulkDepartmentForm` | Client | Students-only bulk department assignment with a required confirmation. |
 | `DepartmentForm` | Client | Create/edit department. |
 | `DepartmentDelete` | Client | Guarded delete with confirmation. |
 | `RuleForm` | Client | Create/edit approval rule; chain presets, document flag, validity. |

@@ -1,7 +1,21 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { psql } from "../helpers";
-import { ACCOUNTS, signIn, signOut, submitApplication } from "./fixtures";
+import {
+  ACCOUNTS,
+  chooseDecision,
+  clearRateLimits,
+  signIn,
+  signOut,
+  submitApplication,
+} from "./fixtures";
+
+// Sign-ins are limited to 10 / 5 min per account; a full-suite run legitimately
+// exceeds that, so reset the ephemeral counters (the limiter itself is covered by
+// tests/rate-limit.integration.test.ts).
+test.beforeEach(() => {
+  clearRateLimits();
+});
 
 /**
  * Approver journeys. The seeded CSE override routes a `personal` request
@@ -22,7 +36,7 @@ async function decideAs(
   await expect(page.getByRole("heading", { name: "Personal gate pass" })).toBeVisible();
 
   if (decision.action === "request_info") {
-    await page.getByText("Request info", { exact: true }).click();
+    await chooseDecision(page, "Request info");
     await page.getByLabel("Remarks (required)").fill(decision.remarks ?? "");
     await page.getByRole("button", { name: "Send information request" }).click();
     await expect(page.getByText("Information requested").first()).toBeVisible();
@@ -30,20 +44,24 @@ async function decideAs(
   }
 
   if (decision.action === "reject") {
-    await page.getByText("Reject", { exact: true }).click();
+    await chooseDecision(page, "Reject");
     await page.getByLabel("Remarks (required)").fill(decision.remarks ?? "");
+    // S-10 confirms the irreversible branch: Reject stays disabled until this
+    // explicit acknowledgement is ticked.
+    await page.getByRole("checkbox", { name: "Yes, reject this request" }).check();
     await page.getByRole("button", { name: "Reject application" }).click();
     await expect(page.getByText("Rejected").first()).toBeVisible();
     return;
   }
 
+  await chooseDecision(page, "Approve");
   await page.getByRole("button", { name: "Approve this step" }).click();
 }
 
 test("information request round trip, then faculty and HOD approval, all visible in history", async ({
   page,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
 
   // 1) Student submits.
   await signIn(page, ACCOUNTS.student.email);
@@ -62,9 +80,13 @@ test("information request round trip, then faculty and HOD approval, all visible
   await signOut(page);
   await signIn(page, ACCOUNTS.student.email);
   await page.goto(`/student/requests/${application.id}`);
-  await expect(page.getByText("A reviewer asked for more information")).toBeVisible();
   await expect(
-    page.getByText("Please name the bank branch and the person accompanying you."),
+    page.getByText("A reviewer asked for more information", { exact: true }),
+  ).toBeVisible();
+  // The request copy shows twice on purpose (the amber "needs your input"
+  // panel and the decision history); either one proves it reached the student.
+  await expect(
+    page.getByText("Please name the bank branch and the person accompanying you.").first(),
   ).toBeVisible();
   await page
     .getByLabel("Your answer")
@@ -73,18 +95,26 @@ test("information request round trip, then faculty and HOD approval, all visible
 
   await expect(page.getByText("A reviewer asked for more information")).toHaveCount(0);
   await expect(page.getByText("Your answer:")).toBeVisible();
+  // Same copy in the timeline and the detail block after the student answers.
   await expect(
-    page.getByText("State Bank main branch, Civil Lines; travelling with my father."),
+    page
+      .getByText("State Bank main branch, Civil Lines; travelling with my father.")
+      .first(),
   ).toBeVisible();
-  await expect(page.getByText("Awaiting review").first()).toBeVisible();
+  // Answering moves `submitted` to `under_review`; the student sees that state.
+  await expect(page.getByText("Under review").first()).toBeVisible();
 
   // 4) Faculty approves step 1 with the student's answer in view.
   await signOut(page);
   await signIn(page, ACCOUNTS.faculty.email);
   await page.goto(`/approver/requests/${application.id}`);
+  // Same copy in the timeline and the detail block after the student answers.
   await expect(
-    page.getByText("State Bank main branch, Civil Lines; travelling with my father."),
+    page
+      .getByText("State Bank main branch, Civil Lines; travelling with my father.")
+      .first(),
   ).toBeVisible();
+  await chooseDecision(page, "Approve");
   await page.getByRole("button", { name: "Approve this step" }).click();
   await expect(page.getByRole("button", { name: "Approve this step" })).toHaveCount(0);
 
@@ -92,6 +122,7 @@ test("information request round trip, then faculty and HOD approval, all visible
   await signOut(page);
   await signIn(page, ACCOUNTS.hod.email);
   await page.goto(`/approver/requests/${application.id}`);
+  await chooseDecision(page, "Approve");
   await page.getByRole("button", { name: "Approve this step" }).click();
   await expect(page.getByText("Approved", { exact: true }).first()).toBeVisible();
 
@@ -115,8 +146,15 @@ test("information request round trip, then faculty and HOD approval, all visible
   await page.goto(`/student/requests/${application.id}`);
   await expect(page.getByText("Approved", { exact: true }).first()).toBeVisible();
   await page.goto("/student/passes");
-  const newest = page.locator('a[href^="/student/passes/"]').first();
-  await expect(newest).toContainText("Personal");
+  // Other journeys add passes to this shared local DB, so match the row this
+  // application actually produced instead of "the first one in the list".
+  const issuedCode = psql(
+    `select p.pass_code from public.gate_passes p where p.application_id = '${application.id}'`,
+  ).trim();
+  expect(issuedCode, "final approval must issue exactly one pass").toMatch(/^MPGI-[A-Z0-9]+$/);
+  await expect(
+    page.locator('a[href^="/student/passes/"]', { hasText: issuedCode }),
+  ).toHaveCount(1);
 });
 
 test("a rejected application tells the student why and disappears from the faculty queue", async ({

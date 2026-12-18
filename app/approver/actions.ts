@@ -16,12 +16,13 @@ import { decisionSchema } from "@/lib/validation/decision";
  * error the user would retry into the same wall.
  */
 const KNOWN_MESSAGES = new Set([
-  "Only faculty or HOD members may decide applications",
+  "Only faculty, HOD or warden members may decide applications",
   "Application not found",
   "This application belongs to another department",
   "You are not the assigned approver for the current step",
-  "Remarks are required when rejecting or requesting information",
+  "Remarks are required when rejecting, escalating or requesting information",
   "Remarks must fit in 1000 characters",
+  "Only attendance-relaxation requests can be escalated",
   "Unknown action",
 ]);
 

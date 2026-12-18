@@ -13,26 +13,15 @@ import {
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppHeader } from "@/components/layout/app-header";
 import { DecisionPanel } from "@/components/approver/decision-panel";
-import {
-  ACTION_LABELS,
-  REASON_LABELS,
-  STEP_ROLE_LABELS,
-  StatusBadge,
-  StepBadge,
-} from "@/components/student/status-badge";
+import { ApplicationReadOnlySections } from "@/components/applications/application-detail";
 import { landingPathForRole } from "@/lib/auth/landing";
-import { formatBytes, formatInstant } from "@/lib/format";
+import { canDecideStep, isReviewerRole } from "@/lib/auth/roles";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { signOutAction } from "@/app/student/actions";
 
 export const metadata: Metadata = { title: "Review application — PratapPass" };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CONTENT_TYPE_LABELS: Record<string, string> = {
-  "application/pdf": "PDF document",
-  "image/jpeg": "JPEG image",
-  "image/png": "PNG image",
-};
 
 export default async function ApproverDetailPage({
   params,
@@ -56,11 +45,14 @@ export default async function ApproverDetailPage({
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role, full_name, department:departments(id, name)")
+    .select("role, is_verified, full_name, department:departments(id, name)")
     .eq("id", user.id)
     .maybeSingle();
-  if (profile?.role !== "faculty" && profile?.role !== "hod") {
-    redirect(landingPathForRole(profile?.role));
+  // 0057: an unverified faculty claim has no queue — RLS returns nothing for
+  // it, so an empty board would read as a broken page. Send it back to the
+  // applicant surface it still owns.
+  if (!isReviewerRole(profile?.role) || profile?.is_verified === false) {
+    redirect(landingPathForRole(profile?.role, profile?.is_verified));
   }
 
   // RLS scopes this read to the viewer's department — an out-of-scope id comes
@@ -68,7 +60,7 @@ export default async function ApproverDetailPage({
   const { data: application, error } = await supabase
     .from("gate_pass_applications")
     .select(
-      "id, department_id, reason, status, departure_at, expected_return_at, explanation, additional_info, submitted_at, student:profiles(full_name, roll_number), medical_documents(id, label, content_type, byte_size, uploaded_at), approval_steps(step_order, approver_role, assigned_to, status, decided_at), approval_actions(id, action, remarks, created_at, actor:profiles(full_name))",
+      "id, department_id, reason, request_type, status, departure_at, expected_return_at, explanation, additional_info, submitted_at, student:profiles!gate_pass_applications_student_id_fkey(full_name, roll_number), medical_documents(id, label, content_type, byte_size, uploaded_at), approval_steps(step_order, approver_role, assigned_to, status, decided_at), approval_actions(id, action, remarks, created_at, actor:profiles(full_name))",
     )
     .eq("id", id)
     .maybeSingle();
@@ -83,14 +75,19 @@ export default async function ApproverDetailPage({
   const steps = [...(application.approval_steps ?? [])].sort(
     (a, b) => a.step_order - b.step_order,
   );
-  const actions = [...(application.approval_actions ?? [])].sort(
-    (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),
-  );
 
   // Reachable-decision check mirrors the queue's rule (min pending step, chain
   // order) plus `fn_decide_application`'s guards: only then does the panel
   // render — a stale UI never shows an action the function would refuse.
-  const decisionable = application.status === "submitted" || application.status === "under_review";
+  // 0054: a request past its expected return time can no longer be decided
+  // (approval is refused in the database); the expiry sweep closes it instead.
+  // 0056: a relaxation has no return trip, so that rule does not apply to it.
+  const overdue =
+    application.request_type === "gate_pass" &&
+    (application.status === "submitted" || application.status === "under_review") &&
+    Date.parse(application.expected_return_at) <= Date.now();
+  const decisionable =
+    (application.status === "submitted" || application.status === "under_review") && !overdue;
   const pendingSteps = steps.filter((step) => step.status === "pending");
   const reachableStep =
     decisionable && pendingSteps.length > 0
@@ -98,8 +95,20 @@ export default async function ApproverDetailPage({
       : null;
   const decisionByViewer =
     reachableStep !== null &&
-    reachableStep.approver_role === profile.role &&
+    canDecideStep(profile.role, reachableStep.approver_role) &&
     (reachableStep.assigned_to === null || reachableStep.assigned_to === user.id);
+
+  // 0056: a coordinator who cannot accept the document hands the final decision
+  // to the applicant's HOD. Only the faculty step of a relaxation can be
+  // escalated — a gate pass has no such path, and once the HOD holds the step
+  // there is nowhere left to send it.
+  const isRelaxation = application.request_type === "attendance_relaxation";
+  const canEscalate =
+    isRelaxation &&
+    decisionByViewer &&
+    profile.role === "faculty" &&
+    reachableStep !== null &&
+    reachableStep.approver_role === "faculty";
 
   return (
     <div className="flex min-h-svh flex-col">
@@ -119,160 +128,43 @@ export default async function ApproverDetailPage({
             Review queue
           </Link>
         </p>
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold">
-            {REASON_LABELS[application.reason]} gate pass
-          </h1>
-          <StatusBadge status={application.status} />
-        </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {application.student?.full_name ?? "Unknown applicant"} ·{" "}
-          {application.student?.roll_number ?? "—"} · submitted{" "}
-          {formatInstant(application.submitted_at)}
-        </p>
+        <ApplicationReadOnlySections application={application}>
+          {overdue && (
+            <Card className="mt-4 border-amber-400/60">
+              <CardHeader>
+                <CardTitle className="text-base">Past its expected return time</CardTitle>
+                <CardDescription>
+                  The trip this request was for has already passed, so it can no
+                  longer be approved. The request is closed automatically and the
+                  applicant is notified.
+                </CardDescription>
+              </CardHeader>
+            </Card>
+          )}
 
-        <Card className="mt-6">
-          <CardHeader>
-            <CardTitle className="text-base">Request details</CardTitle>
-            <CardDescription>The applicant&apos;s own statement of purpose.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-2 sm:grid-cols-2">
-            <p>
-              <span className="text-sm text-muted-foreground">Departure: </span>
-              <span className="font-medium">{formatInstant(application.departure_at)}</span>
-            </p>
-            <p>
-              <span className="text-sm text-muted-foreground">Expected return: </span>
-              <span className="font-medium">{formatInstant(application.expected_return_at)}</span>
-            </p>
-            <p className="sm:col-span-2">
-              <span className="text-sm text-muted-foreground">Explanation: </span>
-              <span className="font-medium">{application.explanation}</span>
-            </p>
-            {application.additional_info && (
-              <p className="sm:col-span-2">
-                <span className="text-sm text-muted-foreground">Applicant&apos;s answer: </span>
-                <span className="font-medium">{application.additional_info}</span>
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="mt-4">
-          <CardHeader>
-            <CardTitle className="text-base">Uploaded documents</CardTitle>
-            <CardDescription>
-              Opened through audited, ≤5-minute signed links — every preview is
-              logged with your identity.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {(application.medical_documents ?? []).length === 0 ? (
-              <p className="text-sm text-muted-foreground">No documents attached.</p>
-            ) : (
-              <ol className="divide-y">
-                {application.medical_documents.map((doc) => (
-                  <li
-                    key={doc.id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0"
-                  >
-                    <span className="grid">
-                      <span className="text-sm font-medium">{doc.label}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {CONTENT_TYPE_LABELS[doc.content_type] ?? doc.content_type} ·{" "}
-                        {formatBytes(doc.byte_size)} · {formatInstant(doc.uploaded_at)}
-                      </span>
-                    </span>
-                    <Button
-                      render={
-                        <a href={`/api/documents/${doc.id}`} target="_blank" rel="noopener" />
-                      }
-                      variant="outline"
-                      size="sm"
-                    >
-                      Preview
-                    </Button>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </CardContent>
-        </Card>
-
-        {decisionByViewer && reachableStep && (
-          <Card className="mt-4">
-            <CardHeader>
-              <CardTitle className="text-base">Decision (step {reachableStep.step_order})</CardTitle>
-              <CardDescription>
-                Approving the final step issues the gate pass automatically.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <DecisionPanel applicationId={application.id} />
-            </CardContent>
-          </Card>
-        )}
-
-        <Card className="mt-4">
-          <CardHeader>
-            <CardTitle className="text-base">Approval chain</CardTitle>
-            <CardDescription>Where this request currently stands.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ol className="divide-y">
-              {steps.map((step) => (
-                <li
-                  key={step.step_order}
-                  className="flex flex-wrap items-center gap-2 py-2.5 first:pt-0"
-                >
-                  <span className="text-sm text-muted-foreground">Step {step.step_order}</span>
-                  <span className="font-medium">
-                    {STEP_ROLE_LABELS[step.approver_role] ?? step.approver_role}
-                  </span>
-                  <span className="ml-auto flex items-center gap-2">
-                    {step.decided_at && (
-                      <span className="text-xs text-muted-foreground">
-                        {formatInstant(step.decided_at)}
-                      </span>
-                    )}
-                    <StepBadge status={step.status} />
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </CardContent>
-        </Card>
-
-        <Card className="mt-4">
-          <CardHeader>
-            <CardTitle className="text-base">Activity &amp; remarks</CardTitle>
-            <CardDescription>Immutable history of everything so far.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {actions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No reviewer activity on this application yet.
-              </p>
-            ) : (
-              <ol className="divide-y">
-                {actions.map((entry) => (
-                  <li key={entry.id} className="py-2.5 first:pt-0">
-                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                      <span className="font-medium">{entry.actor?.full_name ?? "Reviewer"}</span>
-                      <span>{ACTION_LABELS[entry.action] ?? entry.action}</span>
-                    </p>
-                    {entry.remarks && (
-                      <p className="text-sm text-muted-foreground">“{entry.remarks}”</p>
-                    )}
-                    <p className="text-xs text-muted-foreground">
-                      {formatInstant(entry.created_at)}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </CardContent>
-        </Card>
+          {decisionByViewer && reachableStep && (
+            <Card className="mt-4">
+              <CardHeader>
+                <CardTitle className="text-base">
+                  Decision (step {reachableStep.step_order})
+                </CardTitle>
+                <CardDescription>
+                  {isRelaxation
+                    ? "Approving ends the request. A coordinator who cannot accept the document can forward it to the HOD instead."
+                    : reachableStep.approver_role === "hod"
+                      ? "Approving the final step issues the gate pass automatically."
+                      : "Approving passes this step to the next reviewer."}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <DecisionPanel
+                  applicationId={application.id}
+                  canEscalate={canEscalate}
+                />
+              </CardContent>
+            </Card>
+          )}
+        </ApplicationReadOnlySections>
       </main>
 
       <AppFooter />

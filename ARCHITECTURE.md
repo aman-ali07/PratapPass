@@ -51,13 +51,14 @@ profile self-service is limited to name and phone.
 |---|---|---|
 | `/` | Public | Landing page: MPGI hero, four-step flow, role and security overviews, sign-in and student-registration CTAs (no institutional notices/stats feed yet — D-001 target) |
 | `/login`, `/register` | Public | Auth screens (roll-number student signup; staff login) |
-| `/student` | student, faculty, hod | Applicant dashboard: my requests summary cards + live status (near-real-time: 15 s server-component re-read); hosteller/unrecorded notices; staff reach it for their own applications |
-| `/student/apply` | student, faculty, hod | Application form (conditional medical upload); hostellers and students with no residency see an eligibility notice instead |
-| `/student/requests`, `/student/requests/[id]` | student, faculty, hod | History; detail + timeline + remarks + info-update flow |
-| `/student/passes`, `/student/passes/[id]` | student, faculty, hod | Issued passes; QR card (no-store `/api/passes/[id]/qr`) + print stylesheet + SVG/PNG download — prints only the pass block |
-| `/approver/requests` | faculty, hod | Decision queue for the actor's scope (reachable pending step only; assignment honored by RLS) |
-| `/approver/requests/[id]` | faculty, hod | Detail: application + documents preview (audited ≤5-min 307, `/api/documents/[id]`) + timeline + decision panel (rendered only when the reachable pending step matches the viewer; actions route through `fn_decide_application`) |
-| `/approver/history` | faculty, hod | The actor's OWN recorded decisions (append-only rows, actor-scoped) with processing time from submission |
+| `/student` | student, faculty, hod | Applicant dashboard: my requests summary cards + live status (near-real-time: 15 s server-component re-read) + the five most recent notifications with a "View all" link; staff reach it for their own applications. Hostellers see the same dashboard — their requests route to the warden |
+| `/student/notifications` | student, faculty, hod | Full notification archive with per-item read and mark-all-read (RLS own-row self-update); the nav carries the unread count |
+| `/student/apply` | student, faculty, hod | Application form (conditional medical upload) that states its own rules: departure cannot be in the past, the back-by bound is `min(return, departure + validity)`, a reason with no configured rule is disabled with an explanation, and an all-unconfigured department sees an honest message instead of an empty form. A student with no recorded residency sees an eligibility notice instead; a hosteller's copy notes warden-or-HOD review |
+| `/student/requests`, `/student/requests/[id]` | student, faculty, hod | History; detail + timeline + remarks + info-update flow, a confirm-guarded **Withdraw** for in-flight requests (`fn_withdraw_application`), and a one-tap "was this clear?" feedback widget |
+| `/student/passes`, `/student/passes/[id]` | student, faculty, hod | Issued passes; QR card (no-store `/api/passes/[id]/qr`) with **Save pass to this phone** as the primary action (PNG + platform hint), Print/SVG secondary, the bearer-credential warning beside the actions — print styles cover only the pass block |
+| `/approver/requests` | faculty, hod, warden | Decision queue for the actor's scope (reachable pending step only; assignment honored by RLS). URL-carried GET filters (search, reason, date) that work with no client JS, emergencies pinned and labelled first, and a 50-row visible cap that states "showing X of Y" so an 800-student queue cannot flood a phone |
+| `/approver/requests/[id]` | faculty, hod, warden | Detail: application + documents preview (audited ≤5-min 307, `/api/documents/[id]`, states the lifetime and offers **Reload preview** to re-mint) + timeline + decision panel (rendered only when the reachable pending step matches the viewer; no action pre-selected, submit disabled until a choice is made, Reject confirms; actions route through `fn_decide_application`) |
+| `/approver/history` | faculty, hod, warden | The actor's OWN recorded decisions (append-only rows, actor-scoped) with processing time from submission |
 | `/admin` | admin | Console entry — redirects to `/admin/departments` (T-12a) |
 | `/admin/departments` | admin | Department list + create (T-12a) |
 | `/admin/departments/[id]` | admin | Edit + guarded delete; refused while referenced (T-12a) |
@@ -67,9 +68,13 @@ profile self-service is limited to name and phone.
 | `/admin/rules/[id]` | admin | Edit chain/document/validity with the key read-only; delete card for overrides only (T-12c) |
 | `/admin/analytics` | admin | KPI overview, by-request-type and by-department breakdowns, overdue list (T-13) |
 | `/admin/audit` | admin | Append-only audit viewer with actor/action/date filters and pagination (T-13) |
-| `/verify` | Public (recording: security/admin) | **Gate verification page** (token URL from QR) — holder/code/department/window/exit-state only, never reason/medical data; read-only `fn_gate_verify`; security/admin get code entry + exit/return/rejection recording via `fn_gate_record` |
+| `/verify` | Public (recording: security/admin) | **Gate verification page** (token URL from QR) — holder/code/department/window/exit-state only, never reason/medical data; read-only `fn_gate_verify`; the headline is time left/overdue anchored to server time (a contradicting device clock shows a note, never a different verdict); security/admin get code entry + exit/return/rejection recording via `fn_gate_record`, their own last few verifications and a **Scan next pass** action |
 
 Middleware protects role prefixes and redirects unauthenticated/unauthorized access to `/login`.
+
+Every data-bearing surface renders one shared `components/ui/load-error.tsx` on a read failure: the
+existing `role="alert"` message plus a Retry bound to `router.refresh()`, so a transient error has a
+way forward instead of a dead page.
 
 ## 3. Backend surfaces
 
@@ -95,12 +100,13 @@ student → /student/apply (client form)
 
 ### Decision (approver)
 ```
-approver → /approver/requests/[id] (read via RLS: dept-scope only)
+approver → /approver/requests/[id] (read via RLS: dept-scope; a warden sees
+   hosteller applications, which carry one warden step decidable by warden OR HOD)
    document preview: GET /api/documents/[id] → server checks role+scope →
    audit doc access → returns 5-min signed URL → browser fetch of bucket
 → Server Action decision { approve | reject | request_info, remarks }
 → Postgres function validates chain order + appends approval_actions
-→ status advances (or HOD is next step) → notify student / notify next approver
+→ status advances (or the next step is HOD/warden) → notify student / next approver
 → final approval trigger creates gate_passes row (hashed token, expiry)
 ```
 
@@ -120,9 +126,9 @@ The verify page never renders reason/medical wording/documents.
 ```text
 app/
   (auth)/              login, register
-  student/             dashboard, apply, requests/, passes/
+  student/             dashboard, apply, requests/, passes/ + shared layout
   approver/            queue, requests/[id], history/
-  admin/               departments/, users/, rules/, analytics/, audit/ + layout
+  admin/               page.tsx (setup checklist), departments/, users/, rules/, analytics/, audit/ + layout
   verify/              public verification + staff recording
   api/                 documents/[id]/, passes/[id]/qr/, gate/
   page.tsx             landing page (static sections + auth CTAs)
@@ -130,7 +136,7 @@ app/
   error.tsx / loading.tsx / not-found.tsx
 components/
   ui/                  shadcn primitives (generated)
-  layout/              header, footer
+  layout/              header, footer, applicant nav
   auth/                login/register forms
   student/             application form, status badges, QR pass, polling
   approver/            decision panel
@@ -145,7 +151,7 @@ lib/
   application/         application form state
   format.ts / env.ts / utils.ts / api/
 supabase/
-  migrations/          0001…0020 (DATABASE.md is the source of truth)
+  migrations/          0001…0044 (DATABASE.md is the source of truth)
   seed.sql             synthetic demo data
 tests/                 DB-backed suites + transactional fixtures
 scripts/               test gate + opt-in dev smoke scripts

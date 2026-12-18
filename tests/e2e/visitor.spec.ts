@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { ACCOUNTS, signIn, signOut, uniqueSuffix } from "./fixtures";
+import { ACCOUNTS, clearRateLimits, signIn, signOut, uniqueSuffix } from "./fixtures";
 
 /**
  * Visitor and account journeys: a first-time visitor can find the door, a
@@ -9,6 +9,14 @@ import { ACCOUNTS, signIn, signOut, uniqueSuffix } from "./fixtures";
  * Sign-in/sign-out/re-login is exercised end to end here so the session
  * boundary is proven with the real form rather than a pre-baked cookie.
  */
+// This spec legitimately makes three reset requests, which is exactly the
+// hourly per-address/burst allowance. Clearing the ephemeral counters per test
+// keeps a repeat run from being throttled; the limiter stays enforced and has
+// its own coverage in `tests/rate-limit.integration.test.ts`.
+test.beforeEach(() => {
+  clearRateLimits();
+});
+
 test("a visitor can reach sign-in and registration from the landing page", async ({ page }) => {
   await page.goto("/");
 
@@ -49,6 +57,8 @@ test("a new student registers, keeps their session across a refresh, signs out a
   await page.getByLabel("Roll number").fill(rollNumber);
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill("JourneyPassw0rd!");
+  await page.getByLabel("Department").selectOption("00000000-0000-0000-0000-000000000101");
+  await page.getByLabel("Residency").selectOption("day_scholar");
   await page.getByRole("button", { name: "Create student account" }).click();
 
   // Local auth has confirmations disabled, so registration yields a session and
@@ -107,6 +117,10 @@ async function registerStudent(
   await page.getByLabel("Roll number").fill(input.rollNumber);
   await page.getByLabel("Email", { exact: true }).fill(input.email);
   await page.getByLabel("Password", { exact: true }).fill(input.password);
+  // Required since residency gates pass eligibility (day scholars only), and
+  // the server schema rejects a sign-up that omits it.
+  await page.getByLabel("Department").selectOption("00000000-0000-0000-0000-000000000101");
+  await page.getByLabel("Residency").selectOption("day_scholar");
   await page.getByRole("button", { name: "Create student account" }).click();
   await expect(page).toHaveURL(/\/student$/);
   await signOut(page);
@@ -149,11 +163,14 @@ async function emailResetLink(
     }
   }
 
-  const link = html
-    .match(/href="([^"]*\/auth\/callback[^"]*)"/)?.[1]
-    ?.replaceAll("&amp;", "&");
-  expect(link, "the reset email must carry an absolute callback link").toBeTruthy();
-  return link as string;
+  const href = [...html.matchAll(/href="([^"]+)"/g)]
+    .map((match) => match[1].replaceAll("&amp;", "&"))
+    .find(
+      (candidate) =>
+        candidate.includes("/auth/callback") || candidate.includes("%2Fauth%2Fcallback"),
+    );
+  expect(href, "the reset email must carry an absolute callback link").toBeTruthy();
+  return href as string;
 }
 
 /**
@@ -183,8 +200,8 @@ test("a student recovers a forgotten password through the emailed link", async (
   await expect(page).toHaveURL(/\/reset-password$/);
   await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
 
-  await page.getByLabel("New password").fill(newPassword);
-  await page.getByLabel("Repeat new password").fill(newPassword);
+  await page.getByLabel("New password", { exact: true }).fill(newPassword);
+  await page.getByLabel("Repeat new password", { exact: true }).fill(newPassword);
   await page.getByRole("button", { name: "Set new password" }).click();
   await expect(page).toHaveURL(/\/student$/);
   await expect(page.getByRole("heading", { name: "My dashboard" })).toBeVisible();
@@ -217,8 +234,8 @@ test("a used reset link is refused after the password changes", async ({ page, r
   const link = await emailResetLink(page, request, email);
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
-  await page.getByLabel("New password").fill(password);
-  await page.getByLabel("Repeat new password").fill(password);
+  await page.getByLabel("New password", { exact: true }).fill(password);
+  await page.getByLabel("Repeat new password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Set new password" }).click();
   await expect(page).toHaveURL(/\/student$/);
 
@@ -226,7 +243,9 @@ test("a used reset link is refused after the password changes", async ({ page, r
   // explanation instead of minting another session.
   await signOut(page);
   await page.goto(link);
-  await expect(page).toHaveURL(/\/forgot-password\?error=link$/);
+  // GoTrue appends its failure details as a URL fragment on the way back, and
+  // a fragment survives the app's redirect; the query string is the contract.
+  await expect(page).toHaveURL(/\/forgot-password\?error=link/);
   await expect(
     page.getByRole("alert").filter({ hasText: "That reset link is invalid or has expired" }),
   ).toBeVisible();

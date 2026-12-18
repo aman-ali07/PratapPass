@@ -66,7 +66,7 @@ export async function middleware(request: NextRequest) {
     // KI-017: role-aware bounce — staff do not start on the student dashboard.
     const { data: profile, error } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, is_verified")
       .eq("id", user.id)
       .maybeSingle();
 
@@ -75,7 +75,7 @@ export async function middleware(request: NextRequest) {
     }
 
     return NextResponse.redirect(
-      new URL(landingPathForRole(profile?.role), request.url),
+      new URL(landingPathForRole(profile?.role, profile?.is_verified), request.url),
     );
   }
 

@@ -30,7 +30,9 @@ export type DepartmentInput = z.infer<typeof departmentSchema>;
 export const departmentIdSchema = z.guid({ error: "Malformed department reference." });
 export const userIdSchema = z.guid({ error: "Malformed user reference." });
 
-export const userRoleSchema = z.enum(["student", "faculty", "hod", "security", "admin"]);
+export const userRoleSchema = z.enum(["student", "faculty", "hod", "warden", "security", "admin"], {
+  error: "Choose a role.",
+});
 export type AdminUserRole = z.infer<typeof userRoleSchema>;
 
 const optionalDepartmentId = z
@@ -103,6 +105,7 @@ function checkRoleFields(data: UserFields, ctx: z.RefinementCtx): void {
       message: "Faculty and HOD accounts need a department.",
     });
   }
+  // A warden serves every hostel, so the account deliberately has no department.
 }
 
 /** Staff never carry a roll number or residency; students never a designation. */
@@ -142,17 +145,64 @@ export const setUserActiveSchema = z.object({
 export type SetUserActiveInput = z.infer<typeof setUserActiveSchema>;
 
 /**
+ * 0057: verification is a separate write from activation because it grants a
+ * different thing — the right to decide other people's requests.
+ */
+export const setUserVerifiedSchema = z.object({
+  userId: userIdSchema,
+  verified: z.enum(["true", "false"]).transform((value) => value === "true"),
+});
+
+export type SetUserVerifiedInput = z.infer<typeof setUserVerifiedSchema>;
+
+/**
  * GET filters on /admin/users. Malformed or repeated query values degrade to
  * "no filter" instead of erroring a read-only page.
  */
+export const USER_PAGE_SIZE = 25;
+
+/**
+ * Department filter: every department, the unassigned backlog ("none"), or one
+ * department id. "none" is how the 800+ legacy accounts that predate the
+ * registration department are found (S-15).
+ */
+const departmentFilterSchema = z
+  .union([z.literal(""), z.literal("none"), z.guid()])
+  .catch("");
+
 export const userSearchSchema = z.object({
   q: z.string().trim().max(100, { error: "Search is limited to 100 characters." }).catch(""),
   role: z.union([userRoleSchema, z.literal("")]).catch(""),
+  dept: departmentFilterSchema,
+  page: z.coerce.number().int().min(1).max(1000).catch(1),
 });
+
+export type UserSearchFilter = z.infer<typeof userSearchSchema>;
+
+/**
+ * Bulk department assignment (S-15). The batch is resolved server-side from
+ * these same filters rather than trusting a posted id list, so the UI can show
+ * "every student matching this filter" without shipping 800 ids to the browser.
+ * `confirm` is the explicit acknowledgment checkbox; a request without it is
+ * refused before any row changes.
+ */
+export const bulkAssignDepartmentSchema = z.object({
+  departmentId: z.guid({ error: "Choose a department." }),
+  q: z.string().trim().max(100, { error: "Search is limited to 100 characters." }).catch(""),
+  dept: departmentFilterSchema,
+  confirm: z.string().optional(),
+});
+
+export type BulkAssignDepartmentInput = z.infer<typeof bulkAssignDepartmentSchema>;
+
+/** The bulk write ceiling in 0044; larger batches must be split. */
+export const BULK_ASSIGN_LIMIT = 1000;
 
 // Approval rules (T-12c) -------------------------------------------------------
 
-export const gateReasonSchema = z.enum(["medical", "personal", "emergency", "other"]);
+export const gateReasonSchema = z.enum(["medical", "personal", "emergency", "other"], {
+  error: "Choose a gate reason.",
+});
 export type GateReason = z.infer<typeof gateReasonSchema>;
 
 /**
@@ -162,7 +212,9 @@ export type GateReason = z.infer<typeof gateReasonSchema>;
  */
 export const RULE_CHAIN_VALUES = ["faculty", "faculty,hod", "hod", "hod,faculty"] as const;
 export type RuleChainValue = (typeof RULE_CHAIN_VALUES)[number];
-export const ruleChainSchema = z.enum(RULE_CHAIN_VALUES);
+export const ruleChainSchema = z.enum(RULE_CHAIN_VALUES, {
+  error: "Choose an approval chain.",
+});
 
 export const ruleIdSchema = z.guid({ error: "Malformed rule reference." });
 
@@ -171,7 +223,10 @@ const ruleFields = {
   chain: ruleChainSchema,
   requiresMedicalDocument: z.string().transform((value) => value === "on"),
   passValidityHours: z.coerce
-    .number()
+    // `z.coerce` turns "abc" into NaN before the int check, and a NaN failure
+    // would otherwise surface Zod's default "expected number, received NaN"
+    // in the admin form. The type error carries the product copy instead.
+    .number({ error: "Enter a whole number of hours." })
     .int({ error: "Enter a whole number of hours." })
     .min(1, { error: "Pass validity must be at least 1 hour." })
     .max(720, { error: "Pass validity cannot exceed 720 hours." }),

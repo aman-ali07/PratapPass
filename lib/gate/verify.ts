@@ -12,6 +12,9 @@ const passSummarySchema = z.object({
   expires_at: z.string(),
   revoked_at: z.string().nullable(),
   exit_state: z.enum(["not_exited", "exited", "returned"] as const),
+  // 0051: a day scholar (and staff) has no return leg; the gate page hides the
+  // return action instead of offering a button the database will refuse.
+  residency: z.enum(["day_scholar", "hosteller"] as const).nullable(),
 });
 
 /**
@@ -36,6 +39,7 @@ export interface GatePassSummary {
   expiresAt: string;
   revokedAt: string | null;
   exitState: "not_exited" | "exited" | "returned";
+  residency: "day_scholar" | "hosteller" | null;
 }
 
 export type GateVerification =
@@ -79,6 +83,7 @@ export async function verifyGatePass(
       expiresAt: row.expires_at,
       revokedAt: row.revoked_at,
       exitState: row.exit_state,
+      residency: row.residency,
     },
   };
 }

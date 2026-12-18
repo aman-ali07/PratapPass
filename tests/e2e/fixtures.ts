@@ -13,6 +13,9 @@ export const DEMO_PASSWORD = "DemoPassw0rd!";
 
 export const ACCOUNTS = {
   student: { email: "aarav.demo@pratappass.test", name: "Aarav Demo" },
+  // A hosteller has the two-leg pass (exit then return); a day scholar's pass
+  // completes on the exit alone (0050/0051).
+  hosteller: { email: "hosteller.demo@pratappass.test", name: "Hostel Demo" },
   studentEce: { email: "isha.demo@pratappass.test", name: "Isha Test" },
   faculty: { email: "faculty.demo@pratappass.test", name: "Dr. Demo Faculty" },
   hod: { email: "hod.demo@pratappass.test", name: "Dr. Demo HOD" },
@@ -37,21 +40,61 @@ export function clearRateLimits() {
 }
 
 /**
- * Sign in through the form and wait for a live session. The header's Sign out
- * button only renders once the server action has set the session cookies, so
- * waiting on it prevents the next navigation from racing the redirect.
+ * Sign in through the form and wait for the redirect that proves the session
+ * was set. The redirect — not the header's Sign out button — is the reliable
+ * signal: the button only renders on pages whose header includes it, while the
+ * server action always navigates away from /login once cookies land.
+ *
+ * When the browser is already on `/login?next=...` (a protected deep link just
+ * bounced here) that URL is kept: navigating to a bare `/login` would discard
+ * the very redirect target the bounce exists to preserve.
  */
 export async function signIn(page: Page, email: string, password = DEMO_PASSWORD) {
-  await page.goto("/login");
+  if (new URL(page.url()).pathname !== "/login") {
+    await page.goto("/login");
+  }
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 150_000 });
 }
 
+/** Portal homes that render the header's sign-out control. */
+const PORTAL_HOME: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\/student\//, "/student"],
+  [/^\/approver\//, "/approver/requests"],
+  [/^\/admin/, "/admin"],
+  [/^\/verify\//, "/verify"],
+];
+
 export async function signOut(page: Page) {
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(/\/login/);
+  const button = page.getByRole("button", { name: "Sign out" });
+  // Two different reasons can hide the control: the record-detail headers trade
+  // it for a back link, and a just-redirected page is still streaming its shell
+  // (the URL settles before the body does). Give the header a moment before
+  // deciding it is the first case, then go to the portal home, which always
+  // renders it.
+  await button.waitFor({ state: "visible", timeout: 3_000 }).catch(() => undefined);
+  if (!(await button.isVisible())) {
+    const path = new URL(page.url()).pathname;
+    const home = PORTAL_HOME.find(([pattern]) => pattern.test(path))?.[1];
+    if (!home) {
+      throw new Error(`No sign-out control on ${path} and no known portal home`);
+    }
+    await page.goto(home);
+    await expect(button).toBeVisible();
+  }
+  await button.click();
+  try {
+    await page.waitForURL(/\/login/, { timeout: 30_000 });
+  } catch {
+    // The header's sign-out is a server-action form. On a cold dev route the
+    // first click can arrive before the action is hydrated and do nothing
+    // (observed once on /verify). The session is still live and the control is
+    // still there, so click it again — now hydrated — instead of failing.
+    await button.click();
+    await expect(page).toHaveURL(/\/login/);
+  }
 }
 
 /** `datetime-local` wants `YYYY-MM-DDTHH:mm` in the browser's zone. */
@@ -79,6 +122,35 @@ export type SubmittedApplication = {
   departure: Date;
   expectedReturn: Date;
 };
+
+/**
+ * Fill the leaving/back window. Since `0050` a day scholar's pass is a fixed
+ * 24-hour window with a single scan, so the form renders no return input for
+ * them; a hosteller still states a return. Fill it only when it exists.
+ */
+export async function fillApplicationWindow(
+  page: Page,
+  departure: Date,
+  expectedReturn?: Date,
+): Promise<void> {
+  await page.getByLabel("Leaving at").fill(localInputValue(departure));
+  const returnInput = page.locator("#expectedReturn");
+  if (expectedReturn && (await returnInput.count()) > 0) {
+    await returnInput.fill(localInputValue(expectedReturn));
+  }
+}
+
+/**
+ * UX S-10 makes the decision deliberate: nothing is preselected, so a reviewer
+ * must choose an action before the submit button exists in an operable state.
+ * Select it the way a reviewer does — by clicking the option label.
+ */
+export async function chooseDecision(
+  page: Page,
+  action: "Approve" | "Reject" | "Request info",
+): Promise<void> {
+  await page.getByText(action, { exact: true }).click();
+}
 
 /**
  * Submit a gate-pass application through the real form as the signed-in
@@ -112,8 +184,7 @@ export async function submitApplication(
   await page.getByLabel("Reason", { exact: true }).click();
   const label = reason.charAt(0).toUpperCase() + reason.slice(1);
   await page.getByRole("option", { name: label }).click();
-  await page.getByLabel("Departure at").fill(localInputValue(departure));
-  await page.getByLabel("Expected return").fill(localInputValue(expectedReturn));
+  await fillApplicationWindow(page, departure, expectedReturn);
   await page.getByLabel("Explanation").fill(explanation);
   await page.getByRole("button", { name: "Submit application" }).click();
 

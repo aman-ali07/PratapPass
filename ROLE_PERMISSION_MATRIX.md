@@ -5,9 +5,10 @@ Authorization is enforced in Postgres; the browser hides what a role cannot use,
 below was exercised **server-side** (SQL under a role-switched session, route handler contract, or a
 real authenticated HTTP request). Evidence commands and results are in §9.
 
-Scope: the five implemented roles (`student`, `faculty`, `hod`, `security`, `admin`), the seven
-identity states from the QA brief, all 25 pages, 8 route handlers, the 13 public tables, and the
-`SECURITY DEFINER` function surface.
+Scope: the roles implemented when this matrix was authored (`student`, `faculty`, `hod`, `security`,
+`admin`), the seven identity states from the QA brief, all 25 pages, 8 route handlers, the 13 public
+tables, and the `SECURITY DEFINER` function surface. **The `warden` role (S-02, 2026-12-08) was added
+after this matrix and is covered in §2.1 rather than being retrofitted into every table.**
 
 ---
 
@@ -38,9 +39,30 @@ suspension stops authorizing on the next request instead of at token expiry.
 | `hod` | `/approver` (+ `/student` for own passes) | decide HOD steps, see department passes, skip-to-HOD emergency step; file own applications |
 | `security` | `/verify` | verify a presented pass and record exit/return; **no browsing** |
 | `admin` | `/admin` | users, departments, rules, analytics, audit, documents, sessions — all through guarded RPCs |
+| `warden` (0041/0042) | `/approver` (**no** `/student`) | decide a hosteller's `warden` step; read only applications that carry one. Campus-wide (no department), does not file its own requests |
 
 Staff accounts are provisioned by an admin; only students self-register, and registration always
 creates `student`. `profiles.role` is not client-writable.
+
+### 2.1 Warden scope (S-02)
+
+The warden is not a variant of HOD: it is scoped by **the presence of a warden step on the
+application**, not by department, and it is deliberately excluded from the applicant surface.
+
+| Surface | Warden result | How it is enforced |
+|---|---|---|
+| `/approver/requests`, `/approver/requests/[id]`, `/approver/history` | ✅ same pages as faculty/HOD | page guard via `isReviewerRole`; rows come from RLS |
+| `/student*` (dashboard, apply, requests, passes) | ↪ `/approver/requests` | `landingPathForRole` + applicant-role check; the "Request a gate pass" CTA is hidden because a warden does not file |
+| Other roles' applications | — (0 rows) | `*_select_warden_step` policies require `fn_application_has_warden_step(id)` |
+| Hosteller application with a warden step | ✅ read + decide, **including the medical document** via `/api/documents/[id]` (audited, ≤5 min) | `approval_steps`/`approval_actions`/`documents` warden policies + the handler's own scope check |
+| Decision on a warden step | ✅ as warden; the applicant's **HOD may also decide it**; faculty may not (`warden or the HOD`) | `fn_decide_application` |
+| Emergency hosteller request | — (never reaches a warden) | emergency chain is pinned to `["hod"]` |
+
+Verified by `tests/authorization-matrix.test.ts`: role resolves from the session (6 roles), a
+hosteller submit yields a `warden` step, a warden reads an application carrying a warden step and
+**not** a day-scholar one, and faculty are refused on a warden step while the HOD succeeds. The
+`/student*` redirect and the hidden CTA are code-path facts (page guards), exercised through the
+role-aware landing helper and the seeded warden login rather than a browser click-through.
 
 ---
 

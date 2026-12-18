@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
+import { LoadError } from "@/components/ui/load-error";
 import {
   Card,
   CardContent,
@@ -34,7 +35,7 @@ export const metadata: Metadata = { title: "Audit log — PratapPass" };
 const IST_OFFSET = "+05:30";
 
 const SELECT_CLASS =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 md:text-sm dark:bg-input/30";
+  "h-8 max-sm:min-h-11 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/70 md:text-sm dark:bg-input/30";
 
 function dayStart(date: string): string {
   return new Date(`${date}T00:00:00${IST_OFFSET}`).toISOString();
@@ -208,10 +209,7 @@ export default async function AdminAuditPage({
         </CardHeader>
         <CardContent>
           {entriesResult.error ? (
-            <p role="alert" className="text-sm text-destructive">
-              The audit log could not be loaded — refresh the page or contact the system
-              administrator.
-            </p>
+            <LoadError title="The audit log could not be loaded." />
           ) : entries.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {filters.page > 1 ? (

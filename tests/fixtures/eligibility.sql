@@ -1,7 +1,9 @@
--- 0032 eligibility: gate passes are for day-scholar students and teaching
--- staff. Hostellers, students without a recorded residency, and non-applicant
--- staff are refused; applicant-owned rows stay readable for every applicant
--- role. One transaction, rolled back — the demo database is unchanged.
+-- 0032 eligibility, revised by 0042: gate passes are for students and teaching
+-- staff. A hosteller is admitted and routed to a single warden step (decidable
+-- by a warden OR the HOD); a student with no recorded residency and
+-- non-applicant staff are still refused. Applicant-owned rows stay readable for
+-- every applicant role. One transaction, rolled back — the demo database is
+-- unchanged.
 \set ON_ERROR_STOP on
 begin;
 \ir _helpers.sql
@@ -36,7 +38,7 @@ select pg_temp.expect_eq(
   'student',
   'submission audit records the applicant role');
 
--- ── Hosteller students are refused ─────────────────────────────────────────
+-- ── Hosteller students are admitted, with a single warden step ───────────────
 update public.profiles set residency = 'hosteller'
  where id = :'studentCse';
 
@@ -47,11 +49,24 @@ select set_config(
   true
 ) as _ \gset
 
-select pg_temp.expect_error(
-  $q$select public.fn_submit_application('personal'::public.gate_reason,
-       now() + interval '1 hour', now() + interval '2 hours', 'hosteller probe')$q$,
-  'Hosteller students are not eligible for gate passes',
-  'hosteller blocked');
+select id as hostel_app
+from public.fn_submit_application(
+  'personal'::public.gate_reason,
+  now() + interval '1 hour',
+  now() + interval '2 hours',
+  '0042 eligibility: hosteller'
+) \gset
+
+select pg_temp.expect_eq(
+  (select count(*)::text from public.approval_steps
+    where application_id = :'hostel_app'),
+  '1',
+  'hosteller has exactly one approval step');
+select pg_temp.expect_eq(
+  (select approver_role::text from public.approval_steps
+    where application_id = :'hostel_app'),
+  'warden',
+  'the hosteller step is the warden');
 reset role;
 
 -- ── A student with no recorded residency is refused, not defaulted ─────────
@@ -132,7 +147,7 @@ select set_config(
 select pg_temp.expect_error(
   $q$select public.fn_submit_application('personal'::public.gate_reason,
        now() + interval '1 hour', now() + interval '2 hours', 'security probe')$q$,
-  'Only day-scholar students and teaching staff may submit applications',
+  'Only students and teaching staff may submit applications',
   'security blocked');
 reset role;
 
@@ -146,7 +161,7 @@ select set_config(
 select pg_temp.expect_error(
   $q$select public.fn_submit_application('personal'::public.gate_reason,
        now() + interval '1 hour', now() + interval '2 hours', 'admin probe')$q$,
-  'Only day-scholar students and teaching staff may submit applications',
+  'Only students and teaching staff may submit applications',
   'admin blocked');
 reset role;
 

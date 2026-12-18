@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { fillApplicationWindow } from "./fixtures";
+
 const STUDENT = { email: "aarav.demo@pratappass.test", password: "DemoPassw0rd!" };
 const HOSTELLER = { email: "hosteller.demo@pratappass.test", password: "DemoPassw0rd!" };
 
@@ -32,8 +34,7 @@ test("a student can submit a gate-pass application", async ({ page }) => {
 
   const departure = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const expectedReturn = new Date(Date.now() + 30 * 60 * 60 * 1000);
-  await page.getByLabel("Departure at").fill(localInputValue(departure));
-  await page.getByLabel("Expected return").fill(localInputValue(expectedReturn));
+  await fillApplicationWindow(page, departure, expectedReturn);
   await page
     .getByLabel("Explanation")
     .fill("E2E flow: visiting family in Kanpur for a day and returning by evening.");
@@ -58,9 +59,7 @@ test("a failed application keeps what the student typed", async ({ page }) => {
   const departure = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const expectedReturn = new Date(Date.now() + 30 * 60 * 60 * 1000);
   const departureValue = localInputValue(departure);
-  const returnValue = localInputValue(expectedReturn);
-  await page.getByLabel("Departure at").fill(departureValue);
-  await page.getByLabel("Expected return").fill(returnValue);
+  await fillApplicationWindow(page, departure, expectedReturn);
   // Two characters is below the schema's three-character minimum, so the server
   // rejects the submission without needing a database fixture.
   await page.getByLabel("Explanation").fill("ok");
@@ -71,8 +70,11 @@ test("a failed application keeps what the student typed", async ({ page }) => {
     page.getByRole("alert").filter({ hasText: "Please fix the highlighted fields." }),
   ).toBeVisible();
   await expect(page.getByLabel("Explanation")).toHaveValue("ok");
-  await expect(page.getByLabel("Departure at")).toHaveValue(departureValue);
-  await expect(page.getByLabel("Expected return")).toHaveValue(returnValue);
+  await expect(page.getByLabel("Leaving at")).toHaveValue(departureValue);
+  // The seeded student is a day scholar, so the form has no return input to
+  // repopulate; a hosteller's return persistence is covered by the hosteller
+  // test's own submit path.
+  await expect(page.locator("#expectedReturn")).toHaveCount(0);
 });
 
 test("a new student can register and lands on their dashboard", async ({ page }) => {
@@ -84,6 +86,7 @@ test("a new student can register and lands on their dashboard", async ({ page })
   await page.goto("/register");
   await page.getByLabel("Full name").fill("E2E Student");
   await page.getByLabel("Roll number").fill(rollNumber);
+  await page.getByLabel("Department").selectOption("00000000-0000-0000-0000-000000000101");
   await page.getByLabel("Residency").selectOption("day_scholar");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill("E2EPassw0rd!");
@@ -94,21 +97,19 @@ test("a new student can register and lands on their dashboard", async ({ page })
   await expect(page.getByRole("heading", { name: "My dashboard" })).toBeVisible();
 });
 
-test("a hosteller cannot request a gate pass", async ({ page }) => {
+test("a hosteller can request a gate pass", async ({ page }) => {
   await signIn(page, HOSTELLER.email, HOSTELLER.password);
 
   await expect(page).toHaveURL(/\/student$/);
-  await expect(
-    page.getByText("Hosteller students cannot request gate passes"),
-  ).toBeVisible();
-  // The dashboard does not offer an application button the server would refuse.
-  await expect(page.getByRole("link", { name: "New application" })).toHaveCount(0);
+  // 0042: hostellers are applicants; the dashboard offers the form.
+  await expect(page.getByRole("link", { name: "New application" })).toBeVisible();
 
   await page.goto("/student/apply");
+  await expect(page.getByRole("heading", { name: "New gate-pass application" })).toBeVisible();
   await expect(
-    page.getByText("Gate passes are not available for your account."),
+    page.getByText(/reviewed by your warden or your HOD/i),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Submit application" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Submit application" })).toBeVisible();
 });
 
 test("a teacher can request a gate pass from the approver portal", async ({ page }) => {

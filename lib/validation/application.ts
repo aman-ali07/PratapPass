@@ -16,18 +16,28 @@ export const DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
 
 export const DOCUMENT_ACCEPT = ".pdf,.jpg,.jpeg,.png";
 
-export const reasonSchema = z.enum(["medical", "personal", "emergency"]);
+export const reasonSchema = z.enum(["medical", "personal", "emergency"], {
+  error: "Choose a reason.",
+});
 
 const isoTimestamp = z
   .string({ error: "Enter a date and time." })
   .trim()
   .pipe(z.iso.datetime({ error: "Enter a valid date and time." }));
 
+/**
+ * Day scholars never type a return: the server fixes it at departure + 24 h
+ * (`fn_submit_application`, 0050). The empty string is therefore a legitimate
+ * value here; whether it is required depends on residency, which only the
+ * server action can read.
+ */
+const optionalTimestamp = z.union([isoTimestamp, z.literal("")]);
+
 export const applicationSchema = z
   .object({
     reason: reasonSchema,
     departureAt: isoTimestamp,
-    expectedReturnAt: isoTimestamp,
+    expectedReturnAt: optionalTimestamp.optional(),
     explanation: z
       .string()
       .trim()
@@ -35,7 +45,22 @@ export const applicationSchema = z
       .max(2000, { error: "Explanation must fit in 2000 characters." }),
   })
   .refine(
-    (a) => Date.parse(a.expectedReturnAt) > Date.parse(a.departureAt),
+    (a) => {
+      // Re-run the field rule: `Date.parse` NORMALIZES impossible days
+      // ("2026-02-31" becomes 3 March), so it cannot distinguish a real
+      // instant from a rejected one. When either timestamp already failed its
+      // own format check, stay silent here — otherwise the student would also
+      // see "Expected return must be after departure." under an input whose
+      // real problem is "Enter a valid date and time."
+      if (!a.expectedReturnAt) return true;
+      if (
+        !isoTimestamp.safeParse(a.departureAt).success ||
+        !isoTimestamp.safeParse(a.expectedReturnAt).success
+      ) {
+        return true;
+      }
+      return Date.parse(a.expectedReturnAt) > Date.parse(a.departureAt);
+    },
     { error: "Expected return must be after departure.", path: ["expectedReturnAt"] },
   );
 

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
-import { signUpStudent } from "@/app/(auth)/actions";
+import { signUp } from "@/app/(auth)/actions";
 import { initialAuthState } from "@/lib/auth/form-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,15 +12,36 @@ import { Label } from "@/components/ui/label";
 const FIELD_LABELS = {
   fullName: "Full name",
   rollNumber: "Roll number",
+  departmentId: "Department",
   residency: "Residency",
   email: "Email",
   password: "Password",
 } as const;
 
-export function RegisterForm() {
-  const [state, formAction, pending] = useActionState(signUpStudent, initialAuthState);
+const ROLES = [
+  {
+    value: "student",
+    label: "Student",
+    hint: "Register with your roll number and residency.",
+  },
+  {
+    value: "faculty",
+    label: "Faculty",
+    hint: "Request your own gate pass; approval starts after verification.",
+  },
+] as const;
+
+type DepartmentOption = { id: string; name: string; code: string };
+
+export function RegisterForm({ departments }: { departments: DepartmentOption[] }) {
+  const [state, formAction, pending] = useActionState(signUp, initialAuthState);
+  // Faculty signup withholds the student-only fields; the server validates the
+  // matching schema, and the DB trigger whitelists the role again (0057).
+  const [role, setRole] = useState<"student" | "faculty">("student");
 
   const fieldError = (field: keyof typeof FIELD_LABELS) => state.fieldErrors[field];
+  const noDepartments = departments.length === 0;
+  const isStudent = role === "student";
 
   if (state.status === "needs-email-confirmation") {
     return (
@@ -48,6 +69,35 @@ export function RegisterForm() {
         </p>
       )}
 
+      <fieldset className="grid gap-2">
+        <legend className="text-sm font-medium">I am registering as</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {ROLES.map((option) => (
+            <label
+              key={option.value}
+              className={`flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                role === option.value
+                  ? "border-primary bg-primary/5"
+                  : "border-input hover:bg-accent/40"
+              }`}
+            >
+              <input
+                type="radio"
+                name="role"
+                value={option.value}
+                checked={role === option.value}
+                onChange={() => setRole(option.value)}
+                className="mt-0.5 accent-primary"
+              />
+              <span className="grid gap-0.5">
+                <span className="font-medium">{option.label}</span>
+                <span className="text-xs text-muted-foreground">{option.hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       <div className="grid gap-1.5">
         <Label htmlFor="fullName">{FIELD_LABELS.fullName}</Label>
         <Input
@@ -68,56 +118,106 @@ export function RegisterForm() {
         )}
       </div>
 
+      {/* A faculty signup records no roll number and no residency: the staff
+          roster, not the form, owns those facts (0057). */}
+      {isStudent && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="rollNumber">{FIELD_LABELS.rollNumber}</Label>
+          <Input
+            id="rollNumber"
+            name="rollNumber"
+            autoComplete="off"
+            required
+            minLength={3}
+            maxLength={20}
+            defaultValue={state.submitted?.["rollNumber"] ?? ""}
+            aria-describedby={
+              fieldError("rollNumber") ? "rollNumber-hint rollNumber-error" : "rollNumber-hint"
+            }
+            aria-invalid={Boolean(fieldError("rollNumber"))}
+          />
+          <p id="rollNumber-hint" className="text-xs text-muted-foreground">
+            Your institutional roll number (used to link the application to your department).
+          </p>
+          {fieldError("rollNumber") && (
+            <p id="rollNumber-error" role="alert" className="text-xs text-destructive">
+              {fieldError("rollNumber")}
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="grid gap-1.5">
-        <Label htmlFor="rollNumber">{FIELD_LABELS.rollNumber}</Label>
-        <Input
-          id="rollNumber"
-          name="rollNumber"
-          autoComplete="off"
+        <Label htmlFor="departmentId">{FIELD_LABELS.departmentId}</Label>
+        <select
+          id="departmentId"
+          name="departmentId"
           required
-          minLength={3}
-          maxLength={20}
-          defaultValue={state.submitted?.["rollNumber"] ?? ""}
+          defaultValue={state.submitted?.["departmentId"] ?? ""}
+          disabled={noDepartments}
           aria-describedby={
-            fieldError("rollNumber") ? "rollNumber-hint rollNumber-error" : "rollNumber-hint"
+            noDepartments
+              ? "departmentId-unavailable"
+              : fieldError("departmentId")
+                ? "departmentId-hint departmentId-error"
+                : "departmentId-hint"
           }
-          aria-invalid={Boolean(fieldError("rollNumber"))}
-        />
-        <p id="rollNumber-hint" className="text-xs text-muted-foreground">
-          Your institutional roll number (used to link the application to your department).
-        </p>
-        {fieldError("rollNumber") && (
-          <p id="rollNumber-error" role="alert" className="text-xs text-destructive">
-            {fieldError("rollNumber")}
+          aria-invalid={Boolean(fieldError("departmentId"))}
+          className="h-8 max-sm:min-h-11 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60 md:text-sm dark:bg-input/30"
+        >
+          <option value="" disabled>
+            Select your department
+          </option>
+          {departments.map((department) => (
+            <option key={department.id} value={department.id}>
+              {department.name} ({department.code})
+            </option>
+          ))}
+        </select>
+        {noDepartments ? (
+          <p id="departmentId-unavailable" role="alert" className="text-xs text-destructive">
+            No departments are configured yet. Ask the administration to add your department
+            before registering.
+          </p>
+        ) : (
+          <p id="departmentId-hint" className="text-xs text-muted-foreground">
+            Your department decides who reviews your gate-pass requests.
+          </p>
+        )}
+        {fieldError("departmentId") && (
+          <p id="departmentId-error" role="alert" className="text-xs text-destructive">
+            {fieldError("departmentId")}
           </p>
         )}
       </div>
 
-      <div className="grid gap-1.5">
-        <Label htmlFor="residency">{FIELD_LABELS.residency}</Label>
-        <select
-          id="residency"
-          name="residency"
-          required
-          defaultValue=""
-          aria-describedby="residency-hint"
-          aria-invalid={Boolean(fieldError("residency"))}
-          className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
-        >
-          <option value="" disabled>
-            Select your residency
-          </option>
-          <option value="day_scholar">Day scholar — I live off campus</option>
-          <option value="hosteller">Hosteller — I live in the hostel</option>
-        </select>
-        <p id="residency-hint" className="text-xs text-muted-foreground">
-          Only day scholars can request a gate pass; hostellers arrange outings with their
-          warden.
-        </p>
-        {fieldError("residency") && (
-          <p className="text-xs text-destructive">{fieldError("residency")}</p>
-        )}
-      </div>
+      {isStudent && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="residency">{FIELD_LABELS.residency}</Label>
+          <select
+            id="residency"
+            name="residency"
+            required
+            defaultValue=""
+            aria-describedby="residency-hint"
+            aria-invalid={Boolean(fieldError("residency"))}
+            className="h-8 max-sm:min-h-11 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+          >
+            <option value="" disabled>
+              Select your residency
+            </option>
+            <option value="day_scholar">Day scholar — I live off campus</option>
+            <option value="hosteller">Hosteller — I live in the hostel</option>
+          </select>
+          <p id="residency-hint" className="text-xs text-muted-foreground">
+            Everyone can request a gate pass. Hostel requests are reviewed by the warden or
+            your HOD.
+          </p>
+          {fieldError("residency") && (
+            <p className="text-xs text-destructive">{fieldError("residency")}</p>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-1.5">
         <Label htmlFor="email">{FIELD_LABELS.email}</Label>
@@ -158,8 +258,8 @@ export function RegisterForm() {
         )}
       </div>
 
-      <Button type="submit" disabled={pending} className="w-full">
-        {pending ? "Creating account…" : "Create student account"}
+      <Button type="submit" disabled={pending || noDepartments} className="w-full">
+        {pending ? "Creating account…" : `Create ${isStudent ? "student" : "faculty"} account`}
       </Button>
 
       <p className="text-center text-sm text-muted-foreground">

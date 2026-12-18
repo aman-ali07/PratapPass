@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { DepartmentForm } from "@/components/admin/department-form";
+import { LoadError } from "@/components/ui/load-error";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -90,13 +91,7 @@ export default async function AdminDepartmentsPage({
         </CardHeader>
         <CardContent>
           {error ? (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              Departments could not be loaded — refresh the page or contact the system
-              administrator.
-            </p>
+            <LoadError title="Departments could not be loaded." />
           ) : rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No departments yet — add the first one above.

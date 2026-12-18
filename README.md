@@ -54,12 +54,14 @@ already elapsed when the pass screenshot was taken, so that page shows its expir
 
 - **Public landing page** — MPGI-branded hero, the four-step request flow, role and security
   overviews, and sign-in / student-registration calls to action.
-- **Student workflow** — register with roll number + email + password, submit a gate-pass request
-  (medical / personal / emergency), upload a PDF/JPG/PNG medical document (≤ 4 MiB, magic-byte
-  checked), track status and remarks, answer information requests, and view issued passes.
+- **Student workflow** — register with roll number, department, email and password; submit a gate-pass
+  request (medical / personal / emergency), upload a PDF/JPG/PNG medical document (≤ 4 MiB,
+  magic-byte checked), track status in one line plus the full timeline, answer information requests,
+  and view issued passes from a persistent Dashboard · Applications · Passes nav.
 - **Approval workflow** — department-scoped review queue, document preview through audited
   short-lived signed URLs, approve / reject / request-info with remarks, and an immutable decision
-  history. Emergency requests route straight to the HOD.
+  history. Emergency requests route straight to the HOD; a hosteller's ordinary request goes to the
+  campus warden (or their HOD — either approval is enough).
 - **Configurable rules** — global defaults plus per-department overrides control the approval chain,
   whether a medical document is required, and pass validity (1–720 hours).
 - **QR gate pass** — a pass is issued automatically on final approval. The QR encodes a verification
@@ -67,9 +69,10 @@ already elapsed when the pass screenshot was taken, so that page shows its expir
   holder, department, validity window, and exit state — never the reason or medical details.
 - **Gate operations** — security/admin staff record exit, return, or rejection; a return completes
   the application. Every recorded gate event is appended to `gate_verification_logs`.
-- **Admin console** — departments, staff provisioning with one-time passwords, role/department
-  changes, approval rules, analytics (counts, approval rate, processing time, overdue), and an
-  append-only audit viewer with filters and pagination.
+- **Admin console** — a setup checklist driven by live counts, paged user directory with
+  search/role/department filters and students-only bulk department assignment, staff provisioning
+  with one-time passwords, role/department changes, approval rules, analytics (counts, approval rate,
+  processing time, overdue), and an append-only audit viewer with filters and pagination.
 - **Accessibility & responsive layout** — server-rendered pages, keyboard focus states, skip links,
   ≥ 44 px touch targets, and tables that become labelled cards below 768 px.
 
@@ -124,15 +127,16 @@ Password for every account: `DemoPassw0rd!`
 |---|---|---|---|
 | Student (day scholar) | `aarav.demo@pratappass.test` | CSE, roll `24FAKE0001` | `/student` |
 | Student (day scholar) | `isha.demo@pratappass.test` | ECE, roll `24FAKE0002` | `/student` |
-| Student (hosteller) | `hosteller.demo@pratappass.test` | CSE, roll `24FAKE0003` — **cannot apply** | `/student` |
+| Student (hosteller) | `hosteller.demo@pratappass.test` | CSE, roll `24FAKE0003` — warden-or-HOD review | `/student` |
 | Faculty | `faculty.demo@pratappass.test` | CSE review queue, and may apply | `/approver/requests` |
 | HOD | `hod.demo@pratappass.test` | CSE final approval, and may apply | `/approver/requests` |
+| Warden | `warden.demo@pratappass.test` | Campus-wide hostel review, no department | `/approver/requests` |
 | Security | `security.demo@pratappass.test` | Gate verification + recording | `/verify` |
 | Admin | `admin.demo@pratappass.test` | Full console | `/admin` |
 
-Only day-scholar students and teaching staff can submit a gate-pass application; hostellers are
-refused because hostel outings go through the warden. Residency is chosen at student registration
-and can be corrected by an admin on `/admin/users/[id]`.
+Students of either residency and teaching staff can submit a gate-pass application. A day scholar's
+request follows Faculty → HOD; a hosteller's request is decided by **either** the warden or the HOD.
+Residency is chosen at student registration and can be corrected by an admin on `/admin/users/[id]`.
 
 There is no cross-portal navigation bar yet, so staff should open their portal URL directly.
 

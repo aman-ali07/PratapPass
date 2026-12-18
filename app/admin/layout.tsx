@@ -15,6 +15,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-svh flex-col">
       <AppHeader
+        homeHref="/admin"
         right={
           <form action={signOutAction}>
             <Button type="submit" variant="secondary" size="sm">

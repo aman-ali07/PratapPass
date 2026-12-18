@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { UserEditForm } from "@/components/admin/user-edit-form";
+import { LoadError } from "@/components/ui/load-error";
 import { UserActivationForm } from "@/components/admin/user-activation-form";
+import { UserVerificationForm } from "@/components/admin/user-verification-form";
 import { UserPasswordResetForm } from "@/components/admin/user-password-reset";
 import { Button } from "@/components/ui/button";
 import {
@@ -92,13 +94,7 @@ export default async function AdminUserPage({
         </CardHeader>
         <CardContent>
           {departmentsResult.error ? (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              Departments could not be loaded — editing is unavailable. Refresh the page or
-              contact the system administrator.
-            </p>
+            <LoadError title="Departments could not be loaded, so editing is unavailable." />
           ) : (
             <UserEditForm user={user} departments={departments} />
           )}
@@ -118,6 +114,23 @@ export default async function AdminUserPage({
           <UserPasswordResetForm userId={user.id} />
         </CardContent>
       </Card>
+
+      {user.role === "faculty" && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle className="text-base">Faculty verification</CardTitle>
+            <CardDescription>
+              {user.is_verified
+                ? "Verified: this account can see the department queue and decide approval steps."
+                : "Self-registered and not yet verified: this account can request gate passes, but cannot review or decide anyone else’s."}{" "}
+              Matching the name to the staff roster is what turns a signup claim into a reviewer.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <UserVerificationForm userId={user.id} verified={user.is_verified} />
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="mt-6">
         <CardHeader>

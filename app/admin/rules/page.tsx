@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { RuleForm } from "@/components/admin/rule-form";
+import { LoadError } from "@/components/ui/load-error";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -147,12 +148,7 @@ export default async function AdminRulesPage({
         </CardHeader>
         <CardContent>
           {rulesResult.error ? (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              Rules could not be loaded — refresh the page or contact the system administrator.
-            </p>
+            <LoadError title="Rules could not be loaded." />
           ) : globalRules.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No global defaults are configured — contact the system administrator.
@@ -216,13 +212,9 @@ export default async function AdminRulesPage({
         </CardHeader>
         <CardContent>
           {departmentsResult.error ? (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              Departments could not be loaded — adding an override is unavailable. Refresh the
-              page or contact the system administrator.
-            </p>
+            <LoadError
+              title="Departments could not be loaded, so adding an override is unavailable."
+            />
           ) : departments.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No departments are configured yet.{" "}

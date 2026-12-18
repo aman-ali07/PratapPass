@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { PurgeDocumentsForm } from "@/components/admin/purge-documents-form";
+import { LoadError } from "@/components/ui/load-error";
 import {
   Card,
   CardContent,
@@ -54,12 +55,10 @@ export default async function DocumentsPage() {
         </CardHeader>
         <CardContent className="grid gap-4">
           {loadError ? (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              The retention preview could not be loaded. Check the server logs.
-            </p>
+            <LoadError
+              title="The retention preview could not be loaded."
+              detail="Nothing has been deleted. Try again — if it keeps failing, check the server logs."
+            />
           ) : (
             <p className="text-sm">
               <span className="font-medium">{dueCount}</span>{" "}

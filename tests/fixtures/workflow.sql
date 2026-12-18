@@ -1,6 +1,7 @@
 -- T-15 workflow fixture: submit -> request_info -> provide_info -> faculty ->
--- HOD -> pass -> gate exit/return -> completed, with denial probes. Everything
--- runs in one transaction and is rolled back, so the local demo DB is unchanged.
+-- HOD -> pass -> gate exit (one-way day scholar) -> completed, with denial
+-- probes. Everything runs in one transaction and is rolled back, so the local
+-- demo DB is unchanged.
 \set ON_ERROR_STOP on
 begin;
 \ir _helpers.sql
@@ -28,7 +29,7 @@ begin
 
   perform pg_temp.expect_error(
     format('select public.fn_decide_application(%L, %L)', v_app_id, 'approve'),
-    'Only faculty or HOD members may decide applications',
+    'Only faculty, HOD or warden members may decide applications',
     'student cannot decide');
   perform pg_temp.expect_error(
     format('select public.fn_gate_record(%L, %L)', 'MPGI-000000', 'exit'),
@@ -82,7 +83,7 @@ declare
 begin
   perform pg_temp.expect_error(
     format('select public.fn_decide_application(%L, %L)', v_app_id, 'reject'),
-    'Remarks are required when rejecting or requesting information',
+    'Remarks are required when rejecting, escalating or requesting information',
     'reject requires remarks');
   perform pg_temp.expect_error(
     format('select public.fn_decide_application(%L, %L)', v_app_id, 'bogus'),
@@ -237,8 +238,15 @@ begin
     'pass: hashed token');
   perform pg_temp.expect_eq(v_pass.valid_from::text, v_app.departure_at::text,
     'pass: starts at departure');
-  perform pg_temp.expect_eq(v_pass.expires_at::text, v_app.expected_return_at::text,
-    'pass: ends at return (within 12h)');
+  -- A day scholar does not state a return time: 0050 stores departure + 24 h
+  -- regardless of the 5 h the submitter passed. The pass still ends at the
+  -- configured 12 h validity, which is earlier than that horizon.
+  perform pg_temp.expect_eq(
+    (v_app.expected_return_at = v_app.departure_at + interval '24 hours')::text,
+    'true', 'submit: day-scholar return is departure + 24h');
+  perform pg_temp.expect_eq(v_pass.expires_at::text,
+    (v_app.departure_at + interval '12 hours')::text,
+    'pass: ends at the 12h validity, before the day-scholar horizon');
 
   perform pg_temp.expect_error(
     format('select public.fn_decide_application(%L, %L)', v_app_id, 'approve'),
@@ -294,10 +302,15 @@ begin
 
   v_result := public.fn_gate_record(v_pass_code, 'exit');
   perform pg_temp.expect_eq(v_result->>'result', 'already_exited', 'gate: duplicate exit');
+  -- 0051: a day scholar has no return leg. The valid exit above already closed
+  -- the application, so a return scan is refused rather than completing a trip
+  -- whose re-entry was never recorded.
   v_result := public.fn_gate_record(v_pass_code, 'return');
-  perform pg_temp.expect_eq(v_result->>'result', 'valid', 'gate: return valid');
+  perform pg_temp.expect_eq(v_result->>'result', 'staff_rejected',
+    'gate: day-scholar return refused');
   v_result := public.fn_gate_record(v_pass_code, 'return');
-  perform pg_temp.expect_eq(v_result->>'result', 'already_returned', 'gate: duplicate return');
+  perform pg_temp.expect_eq(v_result->>'result', 'staff_rejected',
+    'gate: day-scholar return stays refused');
 
   v_result := public.fn_gate_record('MPGI-000000', 'exit');
   perform pg_temp.expect_eq(v_result->>'result', 'invalid_token', 'gate: unknown code');
@@ -326,7 +339,7 @@ begin
   perform pg_temp.expect_error(
     format('select public.fn_decide_application(%L, %L)',
       current_setting('test.app_id')::uuid, 'approve'),
-    'Only faculty or HOD members may decide applications',
+    'Only faculty, HOD or warden members may decide applications',
     'security cannot decide');
 end $$;
 
@@ -339,7 +352,8 @@ declare
   v_app public.gate_pass_applications;
 begin
   select * into v_app from public.gate_pass_applications where id = v_app_id;
-  perform pg_temp.expect_eq(v_app.status::text, 'completed', 'return completes the application');
+  perform pg_temp.expect_eq(v_app.status::text, 'completed',
+    'day-scholar exit completes the application');
 
   select count(*) into v_count from public.gate_verification_logs where pass_id = v_pass_id;
   perform pg_temp.expect_eq(v_count::text, '4', 'gate: four log rows');
@@ -352,7 +366,10 @@ begin
   perform pg_temp.expect_eq(v_count::text, '1', 'gate: one valid exit');
   select count(*) into v_count from public.gate_verification_logs
    where pass_id = v_pass_id and event = 'return' and result = 'valid';
-  perform pg_temp.expect_eq(v_count::text, '1', 'gate: one valid return');
+  perform pg_temp.expect_eq(v_count::text, '0', 'gate: no return on a one-way pass');
+  select count(*) into v_count from public.gate_verification_logs
+   where pass_id = v_pass_id and event = 'return' and result = 'staff_rejected';
+  perform pg_temp.expect_eq(v_count::text, '2', 'gate: both return attempts refused');
 end $$;
 
 set local role authenticated;

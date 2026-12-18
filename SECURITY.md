@@ -36,12 +36,17 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
   refuse self-demotion, demoting the final admin, approvers with pending steps, and students with
   in-flight applications. There is **no user deletion** (D-020, KI-015): approval/audit history
   references the account, and the `audit_logs.actor_id` FK is `ON DELETE RESTRICT` (0014).
-- **Gate-pass eligibility (T-25).** A pass may be issued only to **day-scholar students** and
-  **teaching staff** (faculty/HOD). `profiles.residency` is chosen by the student at signup and is
+  **Warden (0041)** is provisioned the same way and needs **no department** (campus-wide); it has
+  no self-registration path.
+- **Gate-pass eligibility (T-25, revised by S-02/0042).** A pass may be issued to **students of
+  either residency** and to **teaching staff** (faculty/HOD); only a student whose residency is not
+  on file is refused. `profiles.residency` is chosen by the student at signup and is
   **not client-writable** (the 0002 column grants cover only `full_name`/`phone`); an administrator
   corrects it through `fn_admin_update_user`. The rule is enforced inside `fn_submit_application`
-  (fail-closed on a hosteller or a student whose residency is not on file), so hiding the form or
-  a forged request cannot bypass it. **`0033` makes the boundary continuous** — one classifier
+  (fail-closed on an unrecorded residency), so hiding the form or a forged request cannot bypass it.
+  A hosteller's request routes to a **single `warden` step** (emergency keeps the expedited HOD
+  step); a day scholar keeps the admin-configured faculty→HOD chain.
+  **`0033` makes the boundary continuous** — one classifier
   (`private.eligibility_of` / `private.applicant_eligibility`) is shared by submission, issuance
   and the gate; an admin correction that makes a student ineligible **revokes unused passes and
   closes in-flight applications** immediately (audited, student notified), `fn_issue_pass` refuses
@@ -54,7 +59,9 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
   chain (HOD self-approval is accepted, as for any HOD-assigned step).
 - **Approval rules (T-12c).** `approval_rules` is admin-readable and client-unwritable; every change
   goes through `fn_admin_*_rule`, which re-checks `is_admin()` and re-validates the chain shape
-  server-side (1–2 distinct roles from `{faculty,hod}`). Emergency is pinned to a single HOD step by
+  server-side (1–2 distinct roles from `{faculty,hod}`). The hosteller `warden` chain of 0042 is a
+  **code rule, not an admin setting**: no admin can edit it, and the table CHECK still rejects a
+  warden inside a configured chain. Emergency is pinned to a single HOD step by
   both the table CHECK and the function, so no admin can make an emergency request wait on faculty.
   Global defaults cannot be deleted (a submission must always resolve a rule); deleting an override
   reverts that department to the global default. Rule edits affect **future** submissions only —
@@ -80,8 +87,9 @@ implemented (rate limiting, §5.1) but have not been exercised under real traffi
 | Actor | Sees / may act on |
 |---|---|
 | Student (day scholar) | own applications/profile; own medical documents (via signed URL); own notifications |
-| Student (hosteller) | same self-scope reads, but **cannot submit** (refused by `fn_submit_application`) |
-| Faculty / HOD | applications in their department (and assigned steps) — read, decide; documents of those applications (via signed URL); **plus their own applications/passes as an applicant** (0032) |
+| Student (hosteller) | same self-scope reads and submission; their non-emergency requests carry one `warden` step |
+| Faculty / HOD | applications in their department (and assigned steps) — read, decide; documents of those applications (via signed URL); **plus their own applications/passes as an applicant** (0032); an HOD may also decide a hosteller's `warden` step in their department |
+| Warden (0041/0042) | hosteller applications carrying a warden step: read (queue, detail, own history) and decide, **including the medical document** through the same audited signed-URL route; campus-wide, so no department filter applies. Nothing outside those applications |
 | Security | only verification results computed by `fn_gate_record` from a presented token; **no browsing of passes or documents** |
 | Admin | all read for administration; workflow writes still only via functions; department writes only via the T-12a functions; user/role writes only via the T-12b functions; rule writes only via the T-12c functions; analytics/audit reads only via the 0016 RPCs |
 | Everyone | no UPDATE/DELETE on `approval_actions`, `gate_verification_logs`, `audit_logs` (append-only) |
@@ -91,7 +99,8 @@ SECURITY DEFINER function — even a compromised client cannot pre-approve or sk
 
 Row scope is not the whole story: a deactivated account has **no role at all** under this matrix
 (`0037`), so its rows resolve to zero and its function calls are refused even while its JWT is
-still valid. The full tested surface — five roles, seven identity states, every page, handler and
+still valid. The full tested surface — six roles (the warden is covered in `ROLE_PERMISSION_MATRIX.md`
+§2.1), seven identity states, every page, handler and
 table, plus the tampering attempts — is recorded in `ROLE_PERMISSION_MATRIX.md`.
 
 ### 2.1 Table privileges (least privilege, `0029`)

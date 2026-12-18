@@ -16,3 +16,12 @@ export const initialApplicationState: ApplicationActionState = {
   message: "",
   fieldErrors: {},
 };
+
+// UX S-17(c): a one-tap clarity answer is not an error/success workflow, so it
+// gets its own tiny state instead of stretching ApplicationActionState.
+export type FeedbackState = {
+  status: "idle" | "success" | "error";
+  message: string;
+};
+
+export const initialFeedbackState: FeedbackState = { status: "idle", message: "" };

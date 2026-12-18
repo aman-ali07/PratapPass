@@ -1,6 +1,9 @@
 -- 0033 re-validation: residency is not just a submission-time check. When an
--- admin corrects a student to hosteller, unused passes are revoked and in-flight
+-- admin clears a student's residency (the record is withdrawn, so the student no
+-- longer holds an eligible residency), unused passes are revoked and in-flight
 -- applications are closed; issuance and the gate refuse an ineligible applicant.
+-- 0042 made hostellers eligible, so a cleared record — not `hosteller` — is the
+-- ineligible state this fixture exercises.
 -- One transaction, rolled back — the demo database is unchanged.
 \set ON_ERROR_STOP on
 begin;
@@ -33,7 +36,7 @@ select pg_temp.expect_eq(
   'submitted',
   'revalidation: second application in flight');
 
--- ── Admin corrects the student to hosteller ─────────────────────────────────
+-- ── Admin clears the student's residency ────────────────────────────────────
 select pg_temp.expect_eq(
   private.applicant_eligibility(:'studentCse'),
   'eligible',
@@ -53,14 +56,14 @@ select public.fn_admin_update_user(
   p_department_id => :'deptCse',
   p_roll_number   => '24FAKE0001',
   p_designation   => null,
-  p_residency     => 'hosteller'
+  p_residency     => null
 );
 reset role;
 
 select pg_temp.expect_eq(
   private.applicant_eligibility(:'studentCse'),
-  'hosteller',
-  'revalidation: correction applied');
+  'no_residency',
+  'revalidation: clearance applied');
 
 -- The unused pass is revoked, the in-flight application is closed.
 select pg_temp.expect_eq(
@@ -140,7 +143,10 @@ select pg_temp.expect_eq(
   'revoked',
   'revalidation: refusal is logged');
 
--- ── Issuance refuses an approved application for a hosteller ────────────────
+-- ── Issuance refuses an approved application without an eligible residency ───
+update public.profiles set residency = null
+ where id = :'studentHostel';
+
 insert into public.gate_pass_applications (
   id, student_id, department_id, reason, departure_at, expected_return_at,
   explanation, status, submitted_at, decided_at
@@ -202,13 +208,19 @@ select pg_temp.expect_eq(
   '1',
   'revalidation: gate refusal is audited');
 
--- ── A pass already used for an exit survives, so the return still completes ─
+-- ── A hosteller's pass already used for an exit survives, so the return still
+--    completes even if their residency record is corrected while outside ──────
+-- The round trip needs a hosteller: a day scholar's exit is already terminal
+-- (0051). Restore the residency the earlier probe cleared.
+update public.profiles set residency = 'hosteller'
+ where id = :'studentHostel';
+
 insert into public.gate_pass_applications (
   id, student_id, department_id, reason, departure_at, expected_return_at,
   explanation, status, submitted_at, decided_at
 ) values (
   '00000000-0000-0000-0000-00000000ed02',
-  :'studentEce', :'deptEce', 'personal', now() - interval '5 minutes',
+  :'studentHostel', :'deptCse', 'personal', now() - interval '5 minutes',
   now() + interval '2 hours', '0033 exited pass probe', 'approved', now(), now()
 );
 
@@ -225,7 +237,7 @@ select public.fn_gate_record(:'exited_code', 'exit')->>'result' as exit_result \
 reset role;
 select pg_temp.expect_eq(:'exit_result', 'valid', 'revalidation: exit recorded');
 
--- Correct the second student; the pass with a valid exit must stay live.
+-- Clear the hosteller's residency; the pass with a valid exit stays live.
 set local role authenticated;
 select set_config(
   'request.jwt.claims',
@@ -233,13 +245,13 @@ select set_config(
   true
 ) as _ \gset
 select public.fn_admin_update_user(
-  p_user_id       => :'studentEce',
-  p_full_name     => 'Isha Test',
+  p_user_id       => :'studentHostel',
+  p_full_name     => 'Ravi Hosteller',
   p_role          => 'student',
-  p_department_id => :'deptEce',
-  p_roll_number   => '24FAKE0002',
+  p_department_id => :'deptCse',
+  p_roll_number   => '24FAKE0003',
   p_designation   => null,
-  p_residency     => 'hosteller'
+  p_residency     => null
 );
 reset role;
 

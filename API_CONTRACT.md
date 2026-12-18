@@ -200,6 +200,22 @@ only `fn_gate_record` writes it.
 | **Error status** | `401` (`unauthorized`), `500` (`internal_error`) |
 | **Database effects** | Storage `remove()` for expired objects, then `fn_purge_expired_medical_documents(p_document_ids)` deletes exactly those rows + their audit entries (rows and files cannot drift) |
 
+### 2.8 `GET, POST /api/cron/expire-applications`
+
+| Attribute | Value |
+|---|---|
+| **URL** | `/api/cron/expire-applications` |
+| **Method** | `GET`, `POST` (same handler) |
+| **Authentication** | `Authorization: Bearer $CRON_SECRET` (timing-safe; unset secret ⇒ 401) |
+| **Permissions** | Vercel cron scheduler / operator with the secret |
+| **Request headers** | `authorization: Bearer <CRON_SECRET>` |
+| **Request body** | none |
+| **Query parameters** | none |
+| **Response schema** | `cronExpireApplicationsResponseSchema` — `{ expired: int ≥ 0 }`. Strict |
+| **Success status** | `200` |
+| **Error status** | `401` (`unauthorized`), `500` (`internal_error`) |
+| **Database effects** | `fn_expire_stale_applications` closes open approval steps, sets `status=expired` + `decided_at`, notifies the applicant and writes one append-only audit row per closed request (idempotent; at most 500 rows per call) |
+
 ---
 
 ## 3. Frontend ↔ backend comparison
@@ -221,6 +237,7 @@ Browser call sites (all `GET`, no body):
 | `app/student/passes/[id]/page.tsx` | `<img src="/api/passes/${pass.id}/qr">` | ✅ SVG inline |
 | `app/student/requests/[id]/page.tsx` | `<a href="/api/documents/${doc.id}">` | ✅ browser follows the 307 |
 | `app/approver/requests/[id]/page.tsx` | `<a href="/api/documents/${doc.id}">` | ✅ browser follows the 307 |
+| `components/approver/document-preview.tsx` | `<a href="/api/documents/${documentId}">` | ✅ browser follows the 307; the preview re-mints after the five-minute TTL |
 
 Non-browser consumers:
 

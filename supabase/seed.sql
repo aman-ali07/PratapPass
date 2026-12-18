@@ -55,7 +55,12 @@ from (values
   ('00000000-0000-0000-0000-000000000007',
    '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
    'hosteller.demo@pratappass.test', crypt('DemoPassw0rd!', gen_salt('bf'))::text,
-   now(), now(), now(), '{"full_name":"Ravi Hosteller","roll_number":"24FAKE0003","residency":"hosteller"}'::jsonb)
+   now(), now(), now(), '{"full_name":"Ravi Hosteller","roll_number":"24FAKE0003","residency":"hosteller"}'::jsonb),
+-- warden (0042): campus-wide reviewer for hosteller requests, no department
+  ('00000000-0000-0000-0000-000000000008',
+   '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+   'warden.demo@pratappass.test', crypt('DemoPassw0rd!', gen_salt('bf'))::text,
+   now(), now(), now(), '{"full_name":"Warden Demo"}'::jsonb)
 ) as v(id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_user_meta_data)
 where not exists (select 1 from auth.users u where u.email = v.email);
 
@@ -93,6 +98,11 @@ update public.profiles set
   designation = 'Administrator'
 where id = '00000000-0000-0000-0000-000000000006';
 
+update public.profiles set
+  role = 'warden',
+  designation = 'Hostel Warden'
+where id = '00000000-0000-0000-0000-000000000008';
+
 -- 4) Students belong to a program department (rule lookup + app snapshots) --------
 update public.profiles set department_id = '00000000-0000-0000-0000-000000000101'
  where id = '00000000-0000-0000-0000-000000000001';
@@ -128,12 +138,15 @@ insert into public.approval_steps (application_id, step_order, approver_role, de
   ('00000000-0000-0000-0000-000000002001', 2, 'hod',     '00000000-0000-0000-0000-000000000101', 'pending')
 on conflict (application_id, step_order) do nothing;
 
-insert into public.medical_documents (application_id, storage_path, content_type, byte_size, label, uploaded_by) values
-  ('00000000-0000-0000-0000-000000002001',
+insert into public.medical_documents (id, application_id, storage_path, content_type, byte_size, label, uploaded_by) values
+  ('881479c4-978c-49b4-870b-0250d56a817d',
+   '00000000-0000-0000-0000-000000002001',
    'staging/00000000-0000-0000-0000-000000002001/6f9a1b2c-3333-4a56-b0d5-916b0b3e2a03.pdf',
    'application/pdf', 20480, 'Dental surgery advisory',
    '00000000-0000-0000-0000-000000000001')
-on conflict (storage_path) do nothing;
+-- The id is fixed because e2e specs address this row directly (authorization
+-- tests). Reseeding a DB that predates the fixed id must converge, not skip.
+on conflict (storage_path) do update set id = excluded.id;
 
 insert into public.notifications (user_id, type, title, body, application_id)
 select '00000000-0000-0000-0000-000000000001', 'application_submitted', 'Application submitted',

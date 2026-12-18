@@ -118,6 +118,13 @@ export const cronPurgeDocumentsResponseSchema = z.object({
 }).strict();
 export type CronPurgeDocumentsResponseBody = z.infer<typeof cronPurgeDocumentsResponseSchema>;
 
+export const cronExpireApplicationsResponseSchema = z.object({
+  expired: z.number().int().nonnegative(),
+}).strict();
+export type CronExpireApplicationsResponseBody = z.infer<
+  typeof cronExpireApplicationsResponseSchema
+>;
+
 // ---------------------------------------------------------------------------
 // Serializers — the only place domain results become wire JSON
 // ---------------------------------------------------------------------------
@@ -307,6 +314,23 @@ export const API_ENDPOINTS = {
     databaseEffects: [
       "Storage remove() for expired medical-document objects",
       "fn_purge_expired_medical_documents: deletes those rows + their audit entries",
+    ],
+  },
+  cronExpireApplications: {
+    id: "cronExpireApplications",
+    path: "/api/cron/expire-applications",
+    methods: ["GET", "POST"],
+    auth: "cron-secret",
+    permissions: ["Vercel cron (Authorization: Bearer $CRON_SECRET)"],
+    requestHeaders: ["authorization: Bearer <CRON_SECRET>"],
+    requestBody: null,
+    queryParameters: [],
+    response: { kind: "json", schema: cronExpireApplicationsResponseSchema },
+    successStatuses: [200],
+    errorStatuses: [401, 500],
+    databaseEffects: [
+      "fn_expire_stale_applications: cancels open steps, sets status=expired + decided_at",
+      "fn_expire_stale_applications: notifies the applicant + writes one audit_logs row",
     ],
   },
 } as const satisfies Record<string, ApiEndpointContract>;
